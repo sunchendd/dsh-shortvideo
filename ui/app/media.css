@@ -1,19 +1,8 @@
 /* ============================================================
-   视频工作台 —— 多视频上传 / 时间线裁剪 / 自然语言指令
-   ------------------------------------------------------------
-   复用 app.css 的设计系统（令牌、.topbar/.tbtn/.clip/.timeline/弹层），
-   这里只写这页自己的骨架和"素材池 / 胶片条 / 指令栏"三块新皮肤。
+   视频工作台 —— 统一骨架：顶栏菜单栏 + 左侧栏（导航+侧板）+ 主区。
+   骨架网格在 media.html 的内联样式里（#medapp/#side/#main/#tabCut），
+   这里只写这页自己的皮肤：素材池 / 胶片条 / 指令栏 / 时间线工具等。
    ============================================================ */
-
-#medapp {
-  height: 100vh; display: grid;
-  grid-template-columns: 292px 1fr 300px;
-  grid-template-rows: 48px 1fr 216px;
-  grid-template-areas:
-    "top   top    top"
-    "pool  canvas insp"
-    "time  time   time";
-}
 
 /* ---------------------------------------------------------------- 顶栏 */
 .mtag {
@@ -48,9 +37,9 @@
   border-radius: 3px; pointer-events: none;
 }
 
-/* ---------------------------------------------------------------- 素材池 */
+/* ---------------------------------------------------------------- 素材池
+   （剪辑页时驻留在左侧栏 #spCut 里，骨架见 media.html 内联样式） */
 .pool {
-  grid-area: pool; background: var(--bg1); border-right: 1px solid var(--line);
   display: flex; flex-direction: column; min-height: 0;
 }
 .ph {
@@ -119,12 +108,8 @@
 }
 #ctxsub[hidden] { display: none; }
 
-/* ---------------------------------------------------------------- 素材库：文件夹树 + 面包屑 */
-.libwrap { display: grid; grid-template-columns: 212px 1fr; height: 100%; min-height: 0; }
-.ftreepane {
-  border-right: 1px solid var(--line); background: var(--bg1);
-  display: flex; flex-direction: column; min-height: 0;
-}
+/* ---------------------------------------------------------------- 素材库
+   文件夹树已上左侧栏（#spLib）；主区只剩面包屑 + 搜索栏 + 大网格。 */
 .fphead {
   flex: none; display: flex; align-items: center; gap: 8px;
   padding: 13px 12px 9px; font: 650 11px/1 var(--sans);
@@ -151,7 +136,6 @@
   outline: 2px dashed var(--accent); outline-offset: -2px;
   background: var(--accent-soft);
 }
-.libmain { min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: auto; }
 .crumbs {
   display: flex; align-items: center; gap: 2px; padding: 14px 22px 0;
   font-size: 12px; flex-wrap: wrap;
@@ -164,10 +148,6 @@
 .crumbs button.on { color: var(--accent); font-weight: 700; }
 .crumbs i { color: var(--ink3); font-style: normal; }
 
-@media (max-width: 820px) {
-  .libwrap { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); }
-  .ftreepane { max-height: 168px; border-right: 0; border-bottom: 1px solid var(--line); }
-}
 .pfoot {
   flex: none; padding: 9px 12px; border-top: 1px solid var(--line);
   font-size: 10.5px; color: var(--ink3); line-height: 1.7;
@@ -176,7 +156,7 @@
 
 /* ---------------------------------------------------------------- 预览 */
 .stagewrap {
-  grid-area: canvas; position: relative; min-width: 0;
+  grid-area: canvas; position: relative; min-width: 0; min-height: 0;
   display: flex; flex-direction: column; background: var(--bg0);
 }
 .stagewrap .stage { position: relative; flex: 1; min-height: 0; }
@@ -200,7 +180,8 @@
 .mins h3::after { content: ""; flex: 1; height: 1px; background: var(--line); }
 .kv { display: flex; justify-content: space-between; gap: 10px; font: 11px/1.9 var(--mono); color: var(--ink2); }
 .kv b { color: var(--ink0); font-weight: 600; text-align: right; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.clipops { display: flex; gap: 6px; margin-top: 9px; }
+.clipops { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 9px; }
+.clipops .tbtn { white-space: nowrap; }
 .nllog { flex: 1; overflow-y: auto; display: grid; gap: 6px; align-content: start; padding-right: 2px; }
 .nlrow {
   font: 11px/1.6 var(--sans); padding: 6px 9px; border-radius: 6px;
@@ -255,7 +236,7 @@
 
 /* --------------------------------------------------- 时间线工具栏（剪映式就地工具） */
 .tltools { display: flex; align-items: center; gap: 5px; }
-.tltools .tbtn { font-size: 11px; padding: 5px 9px; }
+.tltools .tbtn { font-size: 11px; padding: 5px 9px; white-space: nowrap; }
 .tltools .tbtn.magnet[aria-pressed="true"] {
   color: var(--accent); border-color: var(--accent);
   background: var(--accent-soft);
@@ -307,34 +288,36 @@
 /* 窄侧栏自适应：≤1100px 单列堆叠 + 顶栏折行。
    这不是"缩水版"——DSH 侧边栏的常驻宽度就在这个区间，
    顶栏不折行的话按钮会被挤成竖排文字（实测 860px 全灭）。 */
-/* 两级响应（2026-11 重调）：
-   面板搬进 Harness 主面板后，Retina 缩放让 1978 物理像素只有 ~989 CSS px——
-   旧断点 ≤1100 直接堆成单列，把正常宽度的桌面布局误杀（大黑播放器顶在最前、
-   时间线沉到折叠线以下，用户实测爆炸）。改成两级：
-   ≤1180：保持三栏，侧栏收窄（989px 下 224+~520+245 恰好放下）；
-   ≤820 ：真窄（手机/极窄分栏）才单列堆叠。 */
+/* 两级响应：
+   ≤1180：侧栏收窄、检查器收窄；时间线图例/缩放文字让位给工具按钮
+          （DSH 侧边栏常驻 ~989 CSS px，不收就挤成竖排，实测）。
+   ≤820 ：真窄（手机/极窄分栏）——侧栏变成顶部横向导航 + 侧板条，
+          剪辑页主区竖排（预览 / 检查器 / 时间线）。 */
 @media (max-width: 1180px) {
-  #medapp { grid-template-columns: 224px 1fr 246px !important; }
-  .nlchat{ max-width: 420px; }
+  #medapp { grid-template-columns: 186px minmax(0, 1fr); }
+  #tabCut.active { grid-template-columns: minmax(0, 1fr) 246px; }
+  .tllegend, .zoom > span { display: none; }
+  .tlhead { gap: 6px; }
 }
 @media (max-width: 820px) {
   #medapp {
-    grid-template-columns: 100% !important;
-    grid-template-rows: auto 220px auto minmax(200px, 1fr) 220px !important;
-    grid-template-areas:
-      "top"
-      "time"
-      "pool"
-      "insp"
-      "canvas";
-    overflow-y: auto;
+    grid-template-columns: 100%;
+    grid-template-rows: 48px auto minmax(0, 1fr);
+    grid-template-areas: "top" "side" "main";
   }
-  .mins{max-height:320px;}
-  .topbar{
-    flex-wrap: wrap; row-gap: 6px; height: auto; padding: 6px 8px 8px;
+  #side { border-right: 0; border-bottom: 1px solid var(--line); max-height: 300px; }
+  #vtab { flex-direction: row; padding: 8px; }
+  #vtab button { width: auto; flex: 1; justify-content: center; }
+  .mins { max-height: 300px; }
+  .topbar { flex-wrap: wrap; row-gap: 6px; height: auto; min-height: 48px; padding: 6px 8px 8px; }
+  .mtag, .projsel, #btnSaveAs { display: none; }
+  .topbar .grow { display: none; }
+  .nlbar { order: 9; flex-basis: 100%; min-width: 0; }
+  .transport { flex-wrap: wrap; }
+  #tabCut.active {
+    grid-template-columns: 100%;
+    grid-template-rows: 200px minmax(160px, 240px) 216px;
+    grid-template-areas: "canvas" "insp" "time";
   }
-  .mtag, .projsel, #btnSaveAs, #issuePill{ display: none; }
-  .nlchat{ order: 9; flex-basis: 100%; min-width: 0; }
-  .topbar .grow{ display: none; }
-  .transport{ flex-wrap: wrap; }
+  .mins { border-left: 0; border-top: 1px solid var(--line); }
 }

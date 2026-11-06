@@ -46,8 +46,52 @@ def _themes_meta():
         return dict(_FALLBACK_THEMES)
 
 
+def _theme_swatch_colors(theme_key: str):
+    """主题 → 展示用代表色（brand/底/字/高亮/状态）。文字类输入没有真实色板，
+    风格条用这套色示意；真实 THEMES 缺失时退回兜底色。"""
+    try:
+        from shortvideo.themes import THEMES
+        t = THEMES.get(theme_key) or {}
+    except Exception:  # noqa: BLE001
+        t = _FALLBACK_SWATCHES.get(theme_key) or {}
+    light = bool(t.get("light"))
+    cols = []
+    brand = (t.get("brand") or {}).get("500") or (t.get("brand") or {}).get("600")
+    base = (t.get("ink") or {}).get("50" if light else "950") or (t.get("ink") or {}).get("0")
+    ink = (t.get("ink") or {}).get("900" if light else "100")
+    amber = (t.get("amber") or {}).get("500")
+    state = (t.get("state") or {}).get("500")
+    for c in (base, brand, ink, amber, state):
+        if c:
+            cols.append(tuple(c[:3]))
+    return cols
+
+
 def theme_keys():
     return list(_themes_meta().keys())
+
+
+# 兜底展示色（仅当真实 THEMES 不可用时用于风格条示意）
+_FALLBACK_SWATCHES = {
+    "midnight": {"light": False, "ink": {"950": (4, 6, 14), "100": (214, 224, 240)},
+                 "brand": {"500": (61, 232, 255)}, "amber": {"500": (255, 194, 46)}, "state": {"500": (255, 61, 99)}},
+    "jade": {"light": False, "ink": {"950": (3, 10, 8), "100": (216, 234, 224)},
+             "brand": {"500": (63, 214, 164)}, "amber": {"500": (240, 196, 90)}, "state": {"500": (240, 96, 72)}},
+    "aubergine": {"light": False, "ink": {"950": (8, 5, 11), "100": (224, 216, 234)},
+                  "brand": {"500": (192, 140, 240)}, "amber": {"500": (245, 201, 123)}, "state": {"500": (255, 92, 138)}},
+    "noir-gold": {"light": False, "ink": {"950": (5, 5, 6), "100": (228, 224, 214)},
+                  "brand": {"500": (217, 180, 91)}, "amber": {"500": (232, 196, 104)}, "state": {"500": (200, 84, 66)}},
+    "graphite": {"light": False, "ink": {"950": (8, 8, 9), "100": (230, 230, 234)},
+                 "brand": {"500": (188, 188, 198)}, "amber": {"500": (240, 200, 96)}, "state": {"500": (240, 100, 90)}},
+    "porcelain": {"light": True, "ink": {"950": (247, 250, 253), "900": (240, 244, 249)},
+                  "brand": {"500": (29, 78, 216)}, "amber": {"500": (194, 65, 12)}, "state": {"500": (200, 40, 66)}},
+    "rice-paper": {"light": True, "ink": {"950": (247, 242, 232), "900": (241, 235, 223)},
+                   "brand": {"500": (47, 93, 98)}, "amber": {"500": (176, 120, 30)}, "state": {"500": (177, 74, 46)}},
+    "arctic": {"light": True, "ink": {"950": (243, 247, 251), "900": (235, 241, 247)},
+               "brand": {"500": (12, 111, 168)}, "amber": {"500": (217, 72, 15)}, "state": {"500": (185, 40, 160)}},
+    "vllm-tech": {"light": True, "ink": {"950": (247, 250, 253), "900": (240, 244, 249)},
+                  "brand": {"500": (48, 162, 255)}, "amber": {"500": (240, 168, 32)}, "state": {"500": (214, 40, 57)}},
+}
 
 
 # ---------------------------------------------------------------- 文字 → 风格
@@ -198,9 +242,21 @@ def style_from_text(text: str):
     theme, hits = parse_text_style(text)
     if theme is None:
         theme = "midnight"
-        return _profile("text", theme, [], "冷静、克制（默认主题，可在下方换）", [])
+        return _profile("text", theme, _theme_swatch_colors(theme),
+                        "冷静、克制（默认主题，可在下方换）", [])
     meta = _themes_meta()[theme]
-    return _profile("text", theme, [], f"命中关键词，走「{meta['name']}」", hits)
+    return _profile("text", theme, _theme_swatch_colors(theme),
+                    f"命中关键词，走「{meta['name']}」", hits)
+
+
+def style_from_theme(theme: str):
+    """用户在风格条手动选了主题：给出该主题的展示色板与风格指令。
+    主题名不合法就抛 ValueError，前端如实显示。"""
+    if theme not in _themes_meta():
+        raise ValueError(f"没有「{theme}」这套主题")
+    meta = _themes_meta()[theme]
+    return _profile("theme", theme, _theme_swatch_colors(theme),
+                    f"手动选定「{meta['name']}」", [])
 
 
 def style_from_image_bytes(raw: bytes):
@@ -236,7 +292,8 @@ def style_from_url(url: str, fetcher=None):
         theme, hits = parse_text_style(f"{title} {text[:800]}")
         if theme:
             meta = _themes_meta()[theme]
-            return _profile("link", theme, [], f"页面内容倾向「{meta['name']}」", hits,
+            return _profile("link", theme, _theme_swatch_colors(theme),
+                            f"页面内容倾向「{meta['name']}」", hits,
                             extra={"link_title": title})
     raise ValueError("这个链接解析不出风格（没有 og:image，正文也没有题材词）——可直接选主题")
 

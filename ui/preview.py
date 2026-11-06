@@ -1619,7 +1619,7 @@ def _material_render(body):
     os.makedirs(frames, exist_ok=True)
     info = htmlfx.render_frames(html_path, frames, w, h, fps,
                                 t1=min(htmlfx.read_duration(html_path), dur),
-                                dpr=2 if w <= 1920 else 1, log=lambda s: None)
+                                dpr=2 if max(w, h) <= 1920 else 1, log=lambda s: None)
     ff = _ffmpeg_exe()
     tmp = os.path.join(frames, "out.mp4")
     # dpr=2 超采样帧是物理 2× 分辨率：编码时缩回目标尺寸（否则成片 2160×3840）
@@ -1650,6 +1650,27 @@ _WIZ_SYS = """你是短视频分镜编剧。根据用户目标写一条竖屏科
 - 第 1 镜是钩子（问句 / 反常识 / 大数字），最后一镜落结论或行动点
 - 每镜 dur 取 2~6 秒，全部加起来不超过 15 秒
 - 只输出 JSON 数组，不要解释，不要把数组包进对象"""
+
+
+# 向导画幅 × 分辨率：竖屏/横屏各三档，渲染管线按 res 出帧与编码
+_WIZ_RES = {
+    "portrait": [("1080x1920", "1080×1920"), ("1440x2560", "1440×2560 · 2K"),
+                 ("2160x3840", "2160×3840 · 4K")],
+    "landscape": [("1920x1080", "1920×1080"), ("2560x1440", "2560×1440 · 2K"),
+                  ("3840x2160", "3840×2160 · 4K")],
+}
+
+
+def _wizard_dims(d):
+    """草稿的渲染尺寸：优先 res 字段；旧草稿没有就按 orientation 给默认。"""
+    r = d.get("res") or {}
+    try:
+        w, h = int(r.get("w")), int(r.get("h"))
+        if w > 0 and h > 0:
+            return w, h
+    except (TypeError, ValueError):
+        pass
+    return (1080, 1920) if d.get("orientation") == "portrait" else (1920, 1080)
 
 
 def _wizard_dir():
@@ -1716,6 +1737,7 @@ def _wizard_view(d):
                    "state": s.get("state")} for s in (d.get("shots") or [])],
         "media": d.get("media"),
         "style": d.get("style"),
+        "res": d.get("res"),
         "refimg": os.path.join(dd, "ref.png") if os.path.isfile(os.path.join(dd, "ref.png")) else None,
     }
 
@@ -1752,7 +1774,9 @@ def _wizard_script_shots(d):
     src = d.get("goal") or ""
     if d.get("link_title"):
         src = f"标题：{d['link_title']}\n内容摘录：{(d.get('link_text') or '')[:2500]}"
-    user = f"目标：{src}\n画幅：竖屏 1080×1920。"
+    rw, rh = _wizard_dims(d)
+    orient = "竖屏" if d.get("orientation") == "portrait" else "横屏"
+    user = f"目标：{src}\n画幅：{orient} {rw}×{rh}。"
     style = d.get("style") or {}
     if style.get("prompt"):
         user += f"\n风格基调（分镜的画面描述要遵守）：{style['prompt']}"
@@ -1785,9 +1809,10 @@ def _wizard_script_shots(d):
 def _wizard_shot_html(d, s):
     """单镜 HTML（复用 fx 契约 prompt），写进草稿目录并按 seek(t) 契约截帧冒烟。"""
     from shortvideo import htmlfx
+    rw, rh = _wizard_dims(d)
     portrait = d.get("orientation") == "portrait"
-    orient = ("竖屏 1080×1920，竖屏构图（上下留呼吸感，主文案居中偏上）"
-              if portrait else "横屏 1920×1080，横屏构图")
+    orient = (f"竖屏 {rw}×{rh}，竖屏构图（上下留呼吸感，主文案居中偏上）"
+              if portrait else f"横屏 {rw}×{rh}，横屏构图")
     user = (f"动效需求：{(s.get('note') or s.get('text'))}\n"
             f"画面主文案（可提取关键词上画面）：{s.get('text')}\n"
             f"整条素材的目标：{(d.get('goal') or d.get('link_title') or '')[:200]}\n"
@@ -1804,7 +1829,7 @@ def _wizard_shot_html(d, s):
         raise RuntimeError("找不到 Chrome/Chromium，无法截帧冒烟（可设 SV_CHROME）")
     cache = os.path.join(dd, ".frames")
     os.makedirs(cache, exist_ok=True)
-    w, h = ((1080, 1920) if portrait else (1920, 1080))
+    w, h = _wizard_dims(d)
     htmlfx.render_single(os.path.join(dd, fn), cache, 0.2, w, h)
     return fn
 
@@ -1817,8 +1842,20 @@ def _wizard_start(body):
     if mode not in ("sentence", "link", "template", "image"):
         raise ValueError("mode 要是 sentence / link / template / image")
     ori = body.get("orientation")
+    orient = "landscape" if ori == "landscape" else "portrait"
+    res = str(body.get("res") or "").strip().lower()
+    allowed = [v for v, _ in _WIZ_RES[orient]]
+    if res and res not in allowed:
+        raise ValueError(f"该画幅下支持的分辨率：{'、'.join(allowed)}")
+    if not res:
+        res = allowed[0]
+    try:
+        rw, rh = (int(x) for x in res.split("x"))
+    except ValueError:
+        raise ValueError("分辨率格式要形如 2160x3840")
     d = {"id": _wizard_new_id(), "mode": mode,
-         "orientation": "landscape" if ori == "landscape" else "portrait",
+         "orientation": orient,
+         "res": {"w": rw, "h": rh},
          "name": _material_safe_name(body.get("name"), "")[:40],
          "shots": [], "created": time.strftime("%Y-%m-%d %H:%M:%S")}
     if mode == "template":
@@ -1980,7 +2017,7 @@ def _wizard_render_job(jid, ex):
     if not shots:
         return False, "没有就绪的镜头——回「画面」把每一镜生成出来"
     portrait = d.get("orientation") == "portrait"
-    w, h = ((1080, 1920) if portrait else (1920, 1080))
+    w, h = _wizard_dims(d)
     fps = 30
     name = _material_safe_name(ex.get("name") or d.get("name") or
                                d.get("goal") or d.get("link_title") or "material")
@@ -1999,7 +2036,7 @@ def _wizard_render_job(jid, ex):
             htmlfx.render_frames(hp, fdir, w, h, fps,
                                  t1=min(htmlfx.read_duration(hp),
                                         float(s.get("dur") or 5)),
-                                 dpr=2 if w <= 1920 else 1, log=lambda _s: None)
+                                 dpr=2 if max(w, h) <= 1920 else 1, log=lambda _s: None)
             seg = os.path.join(fdir, "seg.mp4")
             # dpr=2 超采样帧是物理 2× 分辨率：编码时缩回目标尺寸（否则成片 2160×3840）
             subprocess.run([ff, "-y", "-loglevel", "error",
@@ -2844,11 +2881,14 @@ fetch("/api/projects").then(r => r.json()).then(d => {
                 return self._send(500, {"error": f"打不开文件管理器：{e}"})
             return self._send(200, {"ok": True})
         if u.path == "/api/media/folder/create":
-            # 传 "旅行/2024/五一" 就自动补齐缺失的上级——嵌套路径一次建到位
+            # 传 "旅行/2024/五一" 就自动补齐缺失的上级——嵌套路径一次建到位。
+            # 路径已存在不算错误（「新建并移入」流程要的就是幂等），但带 existed
+            # 标记回去，前端好区分「新建成功」和「你输的名字本来就存在」。
             p = _safe_folder_path(body.get("path"))
             if not p:
                 return self._send(400, {"error": "文件夹名不能为空"})
             paths = _folders_all()
+            existed = p in paths
             acc = []
             for seg in p.split("/"):
                 acc.append(seg)
@@ -2856,7 +2896,8 @@ fetch("/api/projects").then(r => r.json()).then(d => {
                 if cur not in paths:
                     paths.append(cur)
             _folders_save(paths)
-            return self._send(200, {"ok": True, "folders": paths, "created": p})
+            return self._send(200, {"ok": True, "folders": paths,
+                                    "created": p, "existed": existed})
         if u.path == "/api/media/folder/rename":
             p = _safe_folder_path(body.get("path"))
             # 只改末级名字：new_name 里不允许再带 "/"（整棵子树跟着前缀走）
@@ -3030,8 +3071,8 @@ fetch("/api/projects").then(r => r.json()).then(d => {
             except Exception as e:  # noqa: BLE001
                 return self._send(400, {"error": f"{type(e).__name__}: {e}"})
         if u.path == "/api/wizard/style":
-            # 输入风格解析：文字关键词 / 图片色板 / 链接 og:image+正文 → 主题+色板+风格指令。
-            # 纯程序化（零 LLM / 零 GPU），结果可被前端主题下拉覆盖。
+            # 输入风格解析：文字关键词 / 图片色板 / 链接 og:image+正文 / 手选主题
+            # → 主题+色板+风格指令。纯程序化（零 LLM / 零 GPU），结果可被前端主题下拉覆盖。
             try:
                 import media_style
                 kind = str(body.get("kind") or "text")
@@ -3041,6 +3082,8 @@ fetch("/api/projects").then(r => r.json()).then(d => {
                 elif kind == "url":
                     st = media_style.style_from_url(str(body.get("url") or ""),
                                                     fetcher=_fetch_page_text)
+                elif kind == "theme":
+                    st = media_style.style_from_theme(str(body.get("theme") or ""))
                 else:
                     st = media_style.style_from_text(str(body.get("text") or ""))
                 return self._send(200, {"style": st, "themes": _themes()})

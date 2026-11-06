@@ -1,0 +1,41 @@
+{
+ "id": "w205659",
+ "mode": "template",
+ "orientation": "portrait",
+ "name": "",
+ "shots": [
+  {
+   "i": 0,
+   "text": "Kimi K3.1 Pro",
+   "note": "模板 pixel-title",
+   "dur": 6.0,
+   "html": "shot-0.html",
+   "state": "ready"
+  }
+ ],
+ "created": "2026-11-06 20:56:59",
+ "goal": "Kimi K3.1 Pro",
+ "template": "pixel-title",
+ "params": {
+  "TITLE": "Kimi K3.1 Pro",
+  "SUB": "Day-0 support in vLLM",
+  "LOGOS": [
+   "vLLM",
+   "Moonshot AI"
+  ],
+  "CHIPS": [
+   "稀疏注意力,跑在 KDA 混合架构",
+   "KV 缓存,FP8 / NVFP4 潜在编码",
+   "解码,上下文并行 + 算子融合"
+  ],
+  "KICKER": "DAY-0 快讯",
+  "META": "vLLM Blog · 2026-11-04",
+  "VERSION": "v0.33.0",
+  "BG": "#F7F8FA",
+  "ACCENT": "#30A2FF",
+  "AMBER": "#FDB515",
+  "INK": "#15171C",
+  "DURATION": 6
+ },
+ "updated": "2026-11-06 20:56:59"
+}

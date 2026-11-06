@@ -56,9 +56,10 @@
   border-color: #e8c15a55;
 }
 
-/* ---------------------------------------------------------------- 页签 */
-#medapp .vtab { gap: 2px; background: var(--bg0); border-radius: 9px; padding: 3px; }
-#medapp .vtab button { border-radius: 6px; font-family: var(--sans); }
+/* ---------------------------------------------------------------- 导航（左侧栏竖排 rail）
+   2026-11 骨架重排：页签从顶栏横排挪到左侧栏竖排，选中态保留品牌渐变 */
+#medapp .vtab { gap: 2px; background: none; border-radius: 0; padding: 0; }
+#medapp .vtab button { border-radius: 8px; font-family: var(--sans); }
 #medapp .vtab button:not(.on):hover { color: var(--ink0); background: var(--bg3); }
 #medapp .vtab button.on {
   color: #fff;
@@ -199,3 +200,38 @@
 }
 #medapp .stylebar .gstate { flex: 1; min-width: 160px; }
 #medapp .stylebar[hidden] { display: none; }
+/* 主题下拉：预填选项前会塌成 30px 宽，给它稳定的最小宽度 */
+#medapp .stylebar select { min-width: 116px; }
+/* 画幅 + 分辨率 + 素材名 三列 */
+#medapp .grow3 { display: grid; grid-template-columns: 96px 150px 1fr; gap: 10px; }
+@media (max-width: 820px) { #medapp .grow3 { grid-template-columns: 1fr 1fr; } }
+
+/* ---------------------------------------------------------------- 页面高度与窄屏
+   内联块把页高写死为 calc(100vh - 48px)：顶栏一折行（窄屏必折）页面就比视口
+   高出一条，时间线被顶出屏外。改成 flex 占满剩余空间，顶栏多高都成立。
+   #tabCut 要显式 flex 高度——height:auto 时 1fr 行会按内容撑
+   （竖屏视频能把行撑到 ~1900px），必须钉在剩余空间里。 */
+#medapp .tabpage.active { flex: 1 1 0; height: auto; min-height: 0; }
+#medapp #tabCut.active { flex: 1 1 0; height: auto; min-height: 0; overflow: hidden; }
+
+/* 剪辑页的网格在 #tabCut 上（标签页重构后旧断点写在 #medapp 上已失效），
+   这里补齐两级断点：三栏收窄 → 单列堆叠。 */
+@media (max-width: 1180px) {
+  #medapp #tabCut.active { grid-template-columns: 216px 1fr 252px; }
+}
+@media (max-width: 820px) {
+  #medapp #tabCut.active {
+    grid-template-columns: 100%;
+    grid-template-rows: 200px 220px auto minmax(300px, 1fr);
+    grid-template-areas: "time" "pool" "insp" "canvas";
+    overflow-y: auto;
+  }
+  #medapp #tabCut.active .mins .sect.grow { max-height: 300px; }
+  /* 时间线头在窄屏折成两行：信息占整行，装饰性 legend 藏掉，
+     工具组保持横排不被压成竖排字 */
+  #medapp .tlhead { flex-wrap: wrap; row-gap: 6px; height: auto; padding: 8px 10px; }
+  #medapp .tlhead #tlInfo { flex-basis: 100%; white-space: normal; }
+  #medapp .tlhead .tllegend { display: none; }
+  #medapp .tlhead .grow { display: none; }
+  #medapp .tlhead .tltools { margin-left: 0; }
+}

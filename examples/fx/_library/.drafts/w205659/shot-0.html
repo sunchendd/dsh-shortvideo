@@ -63,7 +63,7 @@
   </header>
   <div id="grid"></div>
   <div id="scanline"></div>
-  <div id="title">向导冒烟</div>
+  <div id="title">Kimi K3.1 Pro</div>
   <div id="sub">Day-0 support in vLLM <span class="arr">→</span> 开箱即用</div>
   <div id="chips"></div>
   <footer>
@@ -75,8 +75,8 @@
 // 确定性动效：seek(t) 只依赖 t。禁 rAF / Date.now() / CSS animation 自动播放。
 // 粒子/呼吸灯/扫描线的位置全部是 t 的解析函数（sin/cos + 相位），逐帧可复现。
 const LOGOS = ["vLLM", "Moonshot AI"];
-const CHIPS = [["稀疏注意力", "跑在 KDA 混合架构"], ["KV 缓存", "FP8 / NVFP4 潜在编码"], ["解码", "上下文并行 + 算子融合"]];
-const DURATION = 3;
+const CHIPS = ["稀疏注意力,跑在 KDA 混合架构", "KV 缓存,FP8 / NVFP4 潜在编码", "解码,上下文并行 + 算子融合"];
+const DURATION = 6;
 
 function hash32(s){let h=2166136261;for(let i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,16777619)>>>0;}return h>>>0;}
 function rng(seed){let s=seed>>>0;return()=>{s^=s<<13;s^=s>>>17;s^=s<<5;s>>>=0;return s/4294967296;};}
@@ -84,7 +84,7 @@ function rng(seed){let s=seed>>>0;return()=>{s^=s<<13;s^=s>>>17;s^=s<<5;s>>>=0;r
 const grid=document.getElementById("grid");
 const COLS=22, ROWS=6, N=COLS*ROWS;
 grid.style.setProperty("--cols", COLS);
-const rand=rng(hash32("向导冒烟"));
+const rand=rng(hash32("Kimi K3.1 Pro"));
 const cells=[];
 for(let i=0;i<N;i++){
   const d=document.createElement("div");
@@ -104,7 +104,7 @@ LOGOS.forEach(t=>{const s=document.createElement("span");s.textContent=t;
 
 // 漂浮微粒子：18 颗，半径 2~4px，y 向上漂（对 100vh 取模循环），x 轻微摆动
 const pBox=document.getElementById("particles");
-const prand=rng(hash32("向导冒烟::p"));
+const prand=rng(hash32("Kimi K3.1 Pro::p"));
 const parts=[];
 for(let i=0;i<18;i++){
   const d=document.createElement("div");

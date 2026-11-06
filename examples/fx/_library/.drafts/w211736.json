@@ -1,0 +1,73 @@
+{
+ "id": "w211736",
+ "mode": "template",
+ "orientation": "portrait",
+ "res": {
+  "w": 1080,
+  "h": 1920
+ },
+ "name": "",
+ "shots": [
+  {
+   "i": 0,
+   "text": "Kimi K3.1 Pro",
+   "note": "模板 pixel-title",
+   "dur": 6.0,
+   "html": "shot-0.html",
+   "state": "ready"
+  }
+ ],
+ "created": "2026-11-06 21:17:36",
+ "goal": "Kimi K3.1 Pro",
+ "template": "pixel-title",
+ "params": {
+  "TITLE": "Kimi K3.1 Pro",
+  "SUB": "Day-0 support in vLLM",
+  "LOGOS": [
+   "vLLM",
+   "Moonshot AI"
+  ],
+  "CHIPS": [
+   "稀疏注意力,跑在 KDA 混合架构",
+   "KV 缓存,FP8 / NVFP4 潜在编码",
+   "解码,上下文并行 + 算子融合"
+  ],
+  "KICKER": "DAY-0 快讯",
+  "META": "vLLM Blog · 2026-11-04",
+  "VERSION": "v0.33.0",
+  "BG": "#F7F8FA",
+  "ACCENT": "#30A2FF",
+  "AMBER": "#FDB515",
+  "INK": "#15171C",
+  "DURATION": 6
+ },
+ "style": {
+  "theme": "arctic",
+  "palette": [
+   "#121C2A",
+   "#0C6FA8",
+   "#EBF1F7",
+   "#D9480F",
+   "#B928A0"
+  ],
+  "mood": "手动选定「极地」",
+  "prompt": "整套片子走「极地」配色体系（医学科普/数据题材。冷白底 + 深青，最干净，适合高信息密度）：底色用浅色基，主色只从这些色相里取：#121C2A、#0C6FA8、#EBF1F7、#D9480F、#B928A0；整体气质手动选定「极地」。装饰少而准，文字与底色对比拉满，不要引入体系外的随口配色。"
+ },
+ "updated": "2026-11-06 21:17:55",
+ "media": {
+  "id": "m5",
+  "name": "Kimi-K3.1-Pro.mp4",
+  "ext": ".mp4",
+  "size": 271478,
+  "at": "2026-11-06 21:17:55",
+  "dur": 6.033,
+  "w": 1080,
+  "h": 1920,
+  "fps": 30.0,
+  "has_audio": false,
+  "codec": "h264",
+  "made_by": "wizard",
+  "goal": "Kimi K3.1 Pro",
+  "draft": "w211736"
+ }
+}

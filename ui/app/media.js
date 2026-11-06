@@ -195,12 +195,12 @@ function showMenu(x, y, items) {
     ctxEl = document.createElement("div");
     ctxEl.id = "ctxmenu";
     document.body.appendChild(ctxEl);
-    // 点外部/Esc/滚动/失焦都收起；capture 保证先于菜单项的 click 判断内外
+    // 关闭路径：点外部 / Esc / 失焦 / 改窗口尺寸。不挂 scroll——程序性滚动
+    // （比如自动化测试滚动入视口）会把菜单无声收掉，剪映也是点别处才关。
     window.addEventListener("pointerdown", (e) => {
       if (ctxEl.contains(e.target) || (subEl && subEl.contains(e.target))) return;
       hideCtxMenu();
     }, true);
-    window.addEventListener("scroll", hideCtxMenu, true);
     window.addEventListener("blur", hideCtxMenu);
     window.addEventListener("resize", hideCtxMenu);
   }
@@ -642,8 +642,15 @@ function createFolderDialog(prefill = "", moveIds = null) {
         if (moveIds) {
           const r2 = await jpost("/api/media/move", { ids: moveIds, folder: r.created });
           M.media = r2.media || [];
+          toast(r.existed ? `已移到 ${r.created}（文件夹已存在）` : `已移到 ${r.created}`);
+          switchView(r.created);
+          return true;
         }
-        toast(moveIds ? `已移到 ${r.created}` : `已创建 ${r.created}`);
+        if (r.existed) {   // 普通新建撞名：留在弹层里让人改个新名字
+          toast(`已存在同名文件夹：${r.created}`, true);
+          return false;
+        }
+        toast(`已创建 ${r.created}`);
         switchView(r.created);
         return true;
       } catch (e) { toast(e.message, true); return false; }
@@ -1431,6 +1438,9 @@ function switchTab(t) {
   stopHoverPreview();   // 卡片正被 hover 时切页，mouseleave 不保证触发，试播会残留解码
   document.body.dataset.tab = t;
   document.querySelectorAll("#vtab [data-tab]").forEach((x) => x.classList.toggle("on", x.dataset.tab === t));
+  const names = { gen: "生成素材", lib: "素材库", cut: "剪辑" };
+  const vt = document.getElementById("viewTag");
+  if (vt) vt.textContent = names[t] || t;
   // 标签页显隐：body[data-tab] 管顶栏控件，.active 管页面本体——缺一不可
   document.querySelectorAll(".tabpage").forEach((p) =>
     p.classList.toggle("active", p.id === "tab" + t.charAt(0).toUpperCase() + t.slice(1)));
@@ -1462,26 +1472,59 @@ function bindMaterial() {
     b.onclick = () => {
       WIZ.mode = b.dataset.m;
       document.querySelectorAll("#wizModes [data-m]").forEach((x) => x.classList.toggle("on", x === b));
+      // 新增面板缺失时不致命（HTML 被并发编辑覆盖过一次，这里兜底）
       document.getElementById("wzMSentence").hidden = WIZ.mode !== "sentence";
       document.getElementById("wzMLink").hidden = WIZ.mode !== "link";
-      document.getElementById("wzMImage").hidden = WIZ.mode !== "image";
+      const mImg = document.getElementById("wzMImage");
+      if (mImg) mImg.hidden = WIZ.mode !== "image";
       document.getElementById("wzMTemplate").hidden = WIZ.mode !== "template";
     };
   });
+  // 主题下拉预填：任何时候都能直接选主题（不依赖先解析输入）；
+  // 手选主题 = 立刻拉一份该主题的标准画像（色板 + 风格指令），
+  // 覆盖之前解析出的旧画像，避免「新主题配旧色板」
+  const styleSel = document.getElementById("wizStyleTheme");
+  if (styleSel) {
+    styleSel.innerHTML = `<option value="">自动（随输入解析）</option>` +
+      WIZ_THEMES.map(([k, n]) => `<option value="${k}">${n}</option>`).join("");
+    styleSel.dataset.filled = "1";
+    styleSel.onchange = async () => {
+      if (!styleSel.value) { WIZSTYLE = null; return; }
+      await wizParseStyle("theme", { theme: styleSel.value });
+    };
+  }
+
+  // 分辨率下拉随画幅联动
+  const WIZ_RES = {
+    portrait: [["1080x1920", "1080×1920"], ["1440x2560", "1440×2560 · 2K"], ["2160x3840", "2160×3840 · 4K"]],
+    landscape: [["1920x1080", "1920×1080"], ["2560x1440", "2560×1440 · 2K"], ["3840x2160", "3840×2160 · 4K"]],
+  };
+  const oriSel = document.getElementById("wizOri");
+  const resSel = document.getElementById("wizRes");
+  if (oriSel && resSel) {
+    const fillRes = () => {
+      resSel.innerHTML = WIZ_RES[oriSel.value].map(([v, n]) => `<option value="${v}">${n}</option>`).join("");
+    };
+    fillRes();
+    oriSel.onchange = fillRes;
+  }
+
   // 风格参考图：点选 / 拖入 / 粘贴
   const refDrop = document.getElementById("wizRefDrop");
   const refFile = document.getElementById("wizRefFile");
-  refDrop.onclick = () => refFile.click();
-  refFile.onchange = () => { wizImageFile(refFile.files[0]); refFile.value = ""; };
-  ["dragover", "dragenter"].forEach((ev) => refDrop.addEventListener(ev, (e) => {
-    e.preventDefault(); refDrop.classList.add("over");
-  }));
-  ["dragleave", "drop"].forEach((ev) => refDrop.addEventListener(ev, () => refDrop.classList.remove("over")));
-  refDrop.addEventListener("drop", (e) => {
-    e.preventDefault();
-    const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
-    if (f) wizImageFile(f);
-  });
+  if (refDrop && refFile) {
+    refDrop.onclick = () => refFile.click();
+    refFile.onchange = () => { wizImageFile(refFile.files[0]); refFile.value = ""; };
+    ["dragover", "dragenter"].forEach((ev) => refDrop.addEventListener(ev, (e) => {
+      e.preventDefault(); refDrop.classList.add("over");
+    }));
+    ["dragleave", "drop"].forEach((ev) => refDrop.addEventListener(ev, () => refDrop.classList.remove("over")));
+    refDrop.addEventListener("drop", (e) => {
+      e.preventDefault();
+      const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+      if (f) wizImageFile(f);
+    });
+  }
   document.addEventListener("paste", wizPasteImage);
 
   document.getElementById("wizNext").onclick = wizStart;
@@ -1607,6 +1650,7 @@ function renderStyleBar(style, themes) {
   const sw = document.getElementById("wizStyleSwatches");
   const sel = document.getElementById("wizStyleTheme");
   const mood = document.getElementById("wizStyleMood");
+  if (!sw || !sel || !mood) return;
   if (!style) { sw.innerHTML = ""; return; }
   WIZSTYLE = { theme: style.theme, palette: style.palette || [], mood: style.mood || "" };
   sw.innerHTML = (style.palette || []).map((c) =>
@@ -1620,7 +1664,6 @@ function renderStyleBar(style, themes) {
   }
   sel.value = style.theme;
   mood.textContent = style.mood || "";
-  sel.onchange = () => { if (WIZSTYLE) WIZSTYLE.theme = sel.value || WIZSTYLE.theme; };
 }
 
 async function wizParseStyle(kind, payload) {
@@ -1640,8 +1683,9 @@ function wizSetImage(dataUrl) {
   WIZIMG = dataUrl;
   const img = document.getElementById("wizRefImg");
   const hint = document.getElementById("wizRefHint");
-  img.src = dataUrl; img.hidden = false; hint.hidden = true;
-  document.getElementById("wizStyleMood").textContent = "解析参考图配色…";
+  if (img && hint) { img.src = dataUrl; img.hidden = false; hint.hidden = true; }
+  const mood = document.getElementById("wizStyleMood");
+  if (mood) mood.textContent = "解析参考图配色…";
   wizParseStyle("image", { data: dataUrl });
 }
 
@@ -1681,6 +1725,7 @@ async function wizStart() {
   const mode = WIZ.mode;
   const body = { mode,
                  orientation: document.getElementById("wizOri").value,
+                 res: (document.getElementById("wizRes") || {}).value || undefined,
                  name: document.getElementById("wizName").value.trim() };
   const state = document.getElementById("wizGoalState");
   if (mode === "sentence") {
@@ -1731,8 +1776,9 @@ async function wizStart() {
 async function wizEnterBoard(autogen) {
   const d = WIZ.draft;
   document.getElementById("wizBoardGoal").textContent = d.goal || d.link_title || d.id;
+  const resLabel = d.res ? `${d.res.w}×${d.res.h}` : (d.orientation === "portrait" ? "1080×1920" : "1920×1080");
   document.getElementById("wizBoardMeta").textContent =
-    `${d.orientation === "portrait" ? "竖屏" : "横屏"} · ${d.shots.length} 镜 · ` +
+    `${d.orientation === "portrait" ? "竖屏" : "横屏"} ${resLabel} · ${d.shots.length} 镜 · ` +
     `约 ${d.shots.reduce((a, s) => a + (+s.dur || 4), 0).toFixed(1)}s`;
   document.getElementById("wizShots").classList.toggle("portrait", d.orientation === "portrait");
   wizRenderShots();

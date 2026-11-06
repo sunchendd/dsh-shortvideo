@@ -8,21 +8,48 @@
 <link rel="stylesheet" href="/app/media.css">
 <link rel="stylesheet" href="/app/media-skin.css">
 <style>
-  /* 覆盖旧的三栏网格：页面改成「标签页 + 每页一事」的结构 */
-  #medapp{display:flex;flex-direction:column;height:100vh;overflow:hidden}
-  .tabpage{display:none}
-  .tabpage.active{display:block;height:calc(100vh - 48px);overflow:auto}
-  #tabCut.active{display:grid;height:calc(100vh - 48px);overflow:hidden;
-    grid-template-columns:292px 1fr 300px;
-    grid-template-rows:1fr 216px;
-    grid-template-areas:"pool canvas insp" "time time time"}
-  /* 标签页导航 */
-  .vtab{display:flex;gap:4px;background:var(--bg1,#141a24);border:1px solid var(--line,#2a3444);
-        border-radius:9px;padding:3px}
-  .vtab button{font:600 12.5px/1 inherit;color:var(--ink2,#93A0B8);background:none;border:0;
-        padding:8px 16px;border-radius:7px;cursor:pointer}
-  .vtab button.on{color:#0B0F18;background:#3DE8FF;font-weight:800}
-  .vtab button:not(.on):hover{color:var(--ink0,#E8EEF9)}
+  /* ============================================================
+     统一骨架（2026-11 重排）：顶栏一条全局菜单栏 + 左侧固定侧边栏
+     （导航 + 当前视图侧板）+ 右侧主区。三个视图共用同一副骨架，
+     侧板内容跟着视图换：生成=流程说明 / 素材库=文件夹树 / 剪辑=素材池。
+     ============================================================ */
+  #medapp{display:grid;height:100vh;overflow:hidden;
+    grid-template-columns:216px minmax(0,1fr);grid-template-rows:48px minmax(0,1fr);
+    grid-template-areas:"top top""side main"}
+  #main{grid-area:main;min-width:0;min-height:0;display:flex;flex-direction:column}
+
+  /* ---- 左侧栏：导航（原横排标签页改成竖排导航，剪映 icon-rail 的文字版） ---- */
+  #side{grid-area:side;display:flex;flex-direction:column;min-height:0;
+        background:var(--bg1,#141a24);border-right:1px solid var(--line,#2a3444)}
+  #vtab{display:flex;flex-direction:column;gap:2px;padding:10px 8px 8px;
+        border-bottom:1px solid var(--line,#2a3444);flex:none}
+  #vtab button{display:flex;align-items:center;gap:9px;width:100%;text-align:left;
+        font:650 12.5px/1 inherit;color:var(--ink2,#93A0B8);background:none;border:0;
+        padding:9px 10px;border-radius:8px;cursor:pointer;white-space:nowrap}
+  #vtab button .ic{width:16px;text-align:center;font-size:13px;flex:none}
+  #vtab button.on{color:#0B0F18;background:#3DE8FF;font-weight:800}
+  #vtab button:not(.on):hover{color:var(--ink0,#E8EEF9);background:var(--bg2,#1d2636)}
+
+  /* ---- 侧板：每个视图一块，跟 body[data-tab] 显隐 ---- */
+  .sidepane{display:none;flex-direction:column;min-height:0;flex:1}
+  body[data-tab="gen"] #spGen,
+  body[data-tab="lib"] #spLib,
+  body[data-tab="cut"] #spCut{display:flex}
+  .sphead{flex:none;display:flex;align-items:center;gap:8px;padding:12px 12px 9px;
+          font:650 11px/1 inherit;color:var(--ink2,#93A0B8);letter-spacing:.12em}
+  .sphead::after{content:"";flex:1;height:1px;background:var(--line,#2a3444)}
+  .sphint{flex:none;padding:10px 12px;border-top:1px solid var(--line,#2a3444);
+          font-size:10.5px;color:var(--ink3,#8A94A6);line-height:1.7}
+  .spsteps{display:grid;gap:6px;padding:4px 12px 10px}
+  .spsteps div{font-size:12px;color:var(--ink1,#E8EEF9);padding:8px 10px;
+               background:var(--bg2,#1d2636);border-radius:7px}
+
+  /* ---- 剪辑页主区：预览+检查器 两栏 + 底部时间线（素材池已上侧边栏） ---- */
+  #tabCut.active{display:grid;overflow:hidden;
+    grid-template-columns:minmax(0,1fr) 300px;
+    grid-template-rows:minmax(0,1fr) 216px;
+    grid-template-areas:"canvas insp""time time"}
+
   /* 剪辑页专属控件只在剪辑页出现 */
   body:not([data-tab="cut"]) .cutonly{display:none!important}
   /* 生成素材：分阶段单区域。主区域同一时刻只显示一个阶段（分时复用），
@@ -85,20 +112,14 @@
 <body class="med" data-tab="gen">
 <div id="medapp">
 
-  <!-- ============================================================ 顶栏 -->
+  <!-- ============================================================ 顶栏：全局菜单栏 -->
   <header class="topbar">
     <div class="brand">
       <span class="mark">S</span>
       <span class="bname"><span class="name">视频工作台</span><i class="eyebrow">Video Workbench</i></span>
     </div>
-    <span class="mtag phase-tag">前期 · 产素材</span>
+    <span class="mtag phase-tag" id="viewTag">生成素材</span>
     <div class="sep"></div>
-
-    <nav class="vtab" id="vtab">
-      <button data-tab="gen" class="on">生成素材</button>
-      <button data-tab="lib">素材库</button>
-      <button data-tab="cut">剪辑</button>
-    </nav>
 
     <div class="grow"></div>
 
@@ -116,147 +137,33 @@
     <button class="tbtn primary cutonly" id="btnExport" title="导出视频 (⌘E)">导出</button>
   </header>
 
-  <!-- ============================================================ Tab 1 生成素材
-       分时复用：一个主区域，三个阶段轮流占它（目标 → 画面 → 成片）。
-       任何时刻只关注一件事；每步产物在服务端草稿落盘，关页回来接着做。 -->
-  <section class="tabpage active" id="tabGen">
-    <div class="wiz">
+  <!-- ============================================================ 左侧栏：导航 + 视图侧板 -->
+  <aside id="side">
+    <nav id="vtab">
+      <button data-tab="gen" class="on"><span class="ic">✨</span><span>生成素材</span></button>
+      <button data-tab="lib"><span class="ic">🗂️</span><span>素材库</span></button>
+      <button data-tab="cut"><span class="ic">✂️</span><span>剪辑</span></button>
+    </nav>
 
-      <div class="wsteps" id="wizSteps">
-        <button type="button" class="wstep on" data-s="goal">① 目标</button>
-        <i class="warrow">→</i>
-        <button type="button" class="wstep" data-s="board" disabled>② 画面</button>
-        <i class="warrow">→</i>
-        <button type="button" class="wstep" data-s="final" disabled>③ 成片</button>
-        <div class="grow"></div>
-        <button type="button" class="tbtn" id="wizReset" hidden>重新开始</button>
+    <!-- 侧板·生成素材：流程说明 -->
+    <div class="sidepane" id="spGen">
+      <div class="sphead">生成流程</div>
+      <div class="spsteps">
+        <div>① 目标 —— 一句话 / 链接 / 模板</div>
+        <div>② 画面 —— AI 分镜，逐镜可改</div>
+        <div>③ 成片 —— 渲染完自动进素材库</div>
       </div>
-
-      <!-- 阶段① 目标：唯一必填的一步，其他全默认 -->
-      <div class="wstage" id="wzGoal">
-        <div class="wtabs" id="wizModes">
-          <button type="button" class="on" data-m="sentence">一句话</button>
-          <button type="button" data-m="link">链接</button>
-          <button type="button" data-m="image">图片</button>
-          <button type="button" data-m="template">模板</button>
-        </div>
-        <div id="wzMImage" class="gfield" hidden>
-          <label>风格参考图（拖进来 / 点选 / ⌘V 粘贴）</label>
-          <div class="refdrop" id="wizRefDrop" tabindex="0" title="点击选择图片，或直接拖入 / 粘贴">
-            <img id="wizRefImg" alt="参考图预览" hidden>
-            <div class="refhint" id="wizRefHint">把一张图拖到这里，或点选文件 / ⌘V 粘贴<br>
-              <span>png / jpg / webp —— 解析它的配色与气质，套进这条素材</span></div>
-          </div>
-          <input type="file" id="wizRefFile" accept="image/png,image/jpeg,image/webp" hidden>
-          <label style="margin-top:10px">这条素材要讲什么（可留空，只按图风格出）</label>
-          <textarea id="wizImgGoal" rows="2"
-            placeholder="例：用这张图的配色讲 vLLM PagedAttention"></textarea>
-        </div>
-        <div id="wzMSentence" class="gfield">
-          <label>这条素材要讲什么（一句话）</label>
-          <textarea id="wizGoal" rows="3"
-            placeholder="例：为什么 vLLM 的 PagedAttention 能把吞吐提一倍"></textarea>
-          <div class="gstate">下一步：AI 写分镜（自动通过，可回改）→ 逐镜出画面 → 渲染成片。每一步都能改。</div>
-        </div>
-        <div id="wzMLink" class="gfield" hidden>
-          <label>文章 / 页面链接</label>
-          <input id="wizUrl" placeholder="https://…　抓正文提炼要点，再写分镜">
-        </div>
-        <div id="wzMTemplate" hidden>
-          <div class="gfield">
-            <label>模板</label>
-            <select id="matTpl"></select>
-            <div class="meta" id="matTplNote" style="margin-top:6px"></div>
-          </div>
-          <div id="matParams"></div>
-          <div class="gstate">模板模式不经过剧本：按参数直接出画面，走同样的渲染出口。</div>
-        </div>
-        <!-- 风格解析条：输入（文字/图片/链接）解析出的配色与主题，可手动换 -->
-        <div class="stylebar" id="wizStyleBar">
-          <span class="stitle">风格</span>
-          <span class="swatches" id="wizStyleSwatches"></span>
-          <select id="wizStyleTheme" title="换一套主题（画面与字幕配色都跟着换）"></select>
-          <span class="gstate" id="wizStyleMood">点「下一步」时自动从输入里解析风格</span>
-        </div>
-        <div class="grow2 gfield">
-          <div>
-            <label>画幅</label>
-            <select id="wizOri">
-              <option value="portrait" selected>竖屏 1080×1920</option>
-              <option value="landscape">横屏 1920×1080</option>
-            </select>
-          </div>
-          <div>
-            <label>素材名</label>
-            <input id="wizName" placeholder="留空自动起名">
-          </div>
-        </div>
-        <div style="margin-top:18px;display:flex;gap:10px;align-items:center">
-          <button class="gbtn" id="wizNext">下一步</button>
-          <span class="gstate" id="wizGoalState"></span>
-        </div>
-      </div>
-
-      <!-- 阶段② 画面：剧本已自动生成，这里只关注画面本身 -->
-      <div class="wstage" id="wzBoard" hidden>
-        <div class="whead">
-          <span class="wgoal" id="wizBoardGoal"></span>
-          <span class="pill" id="wizBoardMeta"></span>
-        </div>
-        <div class="shots" id="wizShots"></div>
-        <div class="wfoot">
-          <button type="button" class="tbtn" id="wizRescript"
-                  title="重新写分镜（会清掉已生成的画面）">换剧本</button>
-          <button class="gbtn" id="wizRender" disabled>开始渲染</button>
-          <span class="gstate" id="wizBoardState">镜本文字可直接改，改完点 ↻ 只重生成这一镜。</span>
-        </div>
-      </div>
-
-      <!-- 阶段③ 成片：后台渲染 + 出口 -->
-      <div class="wstage" id="wzFinal" hidden>
-        <div class="whead"><span class="wgoal" id="wizFinalGoal"></span></div>
-        <div class="progress" style="max-width:520px"><i id="wizBar" style="width:0"></i></div>
-        <div class="gstate" id="wizFinalLog" style="min-height:64px;margin-top:10px;white-space:pre-wrap">…</div>
-        <div id="wizDone" hidden style="margin-top:8px">
-          <div style="font-size:14px;font-weight:800;color:#3DE8FF" id="wizDoneLine"></div>
-          <div style="display:flex;gap:10px;margin-top:14px;flex-wrap:wrap">
-            <a class="gbtn" id="wizDown" download style="display:none">下载 mp4</a>
-            <button type="button" class="tbtn" id="wizToCut">去粗剪台串排</button>
-            <button type="button" class="tbtn" id="wizToLib">去素材库</button>
-            <button type="button" class="gbtn ghost" id="wizAgain">再做一条</button>
-          </div>
-        </div>
-      </div>
-
+      <div class="sphint">每步产物都在服务端落盘，关页回来接着做。做完去「素材库」看，或直接到「剪辑」串排。</div>
     </div>
-  </section>
 
-  <!-- ============================================================ Tab 2 素材库 -->
-  <section class="tabpage" id="tabLib">
-    <div class="libwrap">
-      <aside class="ftreepane">
-        <div class="fphead">文件夹<span class="fphint">拖素材归类 · 右键管理</span></div>
-        <div class="ftree" id="ftree"></div>
-      </aside>
-      <div class="libmain">
-        <div class="crumbs" id="crumbs"></div>
-        <div class="libbar">
-          <button class="gbtn" id="btnUploadLib">＋ 上传素材文件</button>
-          <input class="libsearch" id="libSearch" autocomplete="off" spellcheck="false"
-                 placeholder="搜索素材名…（剪映式：边打字边过滤）">
-          <span style="font-size:12px;color:var(--dim)">双击预览，<b style="color:var(--ink1,#E8EEF9)">右键素材</b>可下载 / 重命名 / 移动到文件夹 / 删除；素材可直接拖到左侧文件夹归类。</span>
-          <div style="flex:1"></div>
-          <span class="pill" id="poolCount">0</span>
-          <span class="pill" id="uploadPct" hidden></span>
-        </div>
-        <div class="medialist" id="medialist2"></div>
-      </div>
+    <!-- 侧板·素材库：文件夹树（拖素材归类 · 右键管理） -->
+    <div class="sidepane" id="spLib">
+      <div class="fphead">文件夹<span class="fphint">拖素材归类 · 右键管理</span></div>
+      <div class="ftree" id="ftree"></div>
     </div>
-  </section>
 
-  <!-- ============================================================ Tab 3 剪辑 -->
-  <section class="tabpage" id="tabCut">
-    <aside class="pool">
+    <!-- 侧板·剪辑：素材池（剪映式：素材常驻左栏） -->
+    <div class="sidepane pool" id="spCut">
       <div class="ph">
         <b>素材</b><span class="pill" id="poolCountB">0</span>
         <div class="grow"></div>
@@ -266,89 +173,231 @@
         <div class="dropHint" id="dropHint">把视频拖到这里，或右键空白处上传<br><span>mp4 / mov / mkv / webm…</span></div>
         <div class="medialist" id="medialist"></div>
       </div>
-      <div class="pfoot">素材存本仓库 <code>media/</code>，不碰原文件。右键素材：预览 · 下载 · 加时间线 · 重命名 · 删除。生成动效素材请回「生成素材」页。</div>
-    </aside>
+      <div class="pfoot">素材存本仓库 <code>media/</code>，不碰原文件。右键素材：预览 · 下载 · 加时间线 · 重命名 · 删除。悬停卡片可自动试播。生成动效素材请回「生成素材」页。</div>
+    </div>
+  </aside>
 
-    <main class="stagewrap">
-      <div class="stage" id="stage">
-        <div class="empty" id="stageEmpty">
-          <div style="height:100%;display:grid;place-content:center;gap:12px;text-align:center">
-            <div style="font-size:13px;color:#93A0B8">时间线还是空的</div>
-            <button type="button" class="stagecta" onclick="switchTab('lib')">去素材库挑素材</button>
+  <!-- ============================================================ 主区 -->
+  <main id="main">
+
+    <!-- ---- 视图 1 生成素材 ----
+         分时复用：一个主区域，三个阶段轮流占它（目标 → 画面 → 成片）。
+         任何时刻只关注一件事；每步产物在服务端草稿落盘，关页回来接着做。 -->
+    <section class="tabpage active" id="tabGen">
+      <div class="wiz">
+
+        <div class="wsteps" id="wizSteps">
+          <button type="button" class="wstep on" data-s="goal">① 目标</button>
+          <i class="warrow">→</i>
+          <button type="button" class="wstep" data-s="board" disabled>② 画面</button>
+          <i class="warrow">→</i>
+          <button type="button" class="wstep" data-s="final" disabled>③ 成片</button>
+          <div class="grow"></div>
+          <button type="button" class="tbtn" id="wizReset" hidden>重新开始</button>
+        </div>
+
+        <!-- 阶段① 目标：唯一必填的一步，其他全默认 -->
+        <div class="wstage" id="wzGoal">
+          <div class="wtabs" id="wizModes">
+            <button type="button" class="on" data-m="sentence">一句话</button>
+            <button type="button" data-m="link">链接</button>
+            <button type="button" data-m="image">图片</button>
+            <button type="button" data-m="template">模板</button>
+          </div>
+          <div id="wzMImage" class="gfield" hidden>
+            <label>风格参考图（拖进来 / 点选 / ⌘V 粘贴）</label>
+            <div class="refdrop" id="wizRefDrop" tabindex="0" title="点击选择图片，或直接拖入 / 粘贴">
+              <img id="wizRefImg" alt="参考图预览" hidden>
+              <div class="refhint" id="wizRefHint">把一张图拖到这里，或点选文件 / ⌘V 粘贴<br>
+                <span>png / jpg / webp —— 解析它的配色与气质，套进这条素材</span></div>
+            </div>
+            <input type="file" id="wizRefFile" accept="image/png,image/jpeg,image/webp" hidden>
+            <label style="margin-top:10px">这条素材要讲什么（可留空，只按图风格出）</label>
+            <textarea id="wizImgGoal" rows="2"
+              placeholder="例：用这张图的配色讲 vLLM PagedAttention"></textarea>
+          </div>
+          <div id="wzMSentence" class="gfield">
+            <label>这条素材要讲什么（一句话）</label>
+            <textarea id="wizGoal" rows="3"
+              placeholder="例：为什么 vLLM 的 PagedAttention 能把吞吐提一倍"></textarea>
+            <div class="gstate">下一步：AI 写分镜（自动通过，可回改）→ 逐镜出画面 → 渲染成片。每一步都能改。</div>
+          </div>
+          <div id="wzMLink" class="gfield" hidden>
+            <label>文章 / 页面链接</label>
+            <input id="wizUrl" placeholder="https://…　抓正文提炼要点，再写分镜">
+          </div>
+          <div id="wzMTemplate" hidden>
+            <div class="gfield">
+              <label>模板</label>
+              <select id="matTpl"></select>
+              <div class="meta" id="matTplNote" style="margin-top:6px"></div>
+            </div>
+            <div id="matParams"></div>
+            <div class="gstate">模板模式不经过剧本：按参数直接出画面，走同样的渲染出口。</div>
+          </div>
+          <!-- 风格解析条：输入（文字/图片/链接）解析出的配色与主题，可手动换 -->
+          <div class="stylebar" id="wizStyleBar">
+            <span class="stitle">风格</span>
+            <span class="swatches" id="wizStyleSwatches"></span>
+            <select id="wizStyleTheme" title="换一套主题（画面与字幕配色都跟着换）"></select>
+            <span class="gstate" id="wizStyleMood">点「下一步」时自动从输入里解析风格</span>
+          </div>
+          <div class="grow3 gfield">
+            <div>
+              <label>画幅</label>
+              <select id="wizOri">
+                <option value="portrait" selected>竖屏</option>
+                <option value="landscape">横屏</option>
+              </select>
+            </div>
+            <div>
+              <label>分辨率</label>
+              <select id="wizRes"></select>
+            </div>
+            <div>
+              <label>素材名</label>
+              <input id="wizName" placeholder="留空自动起名">
+            </div>
+          </div>
+          <div style="margin-top:18px;display:flex;gap:10px;align-items:center">
+            <button class="gbtn" id="wizNext">下一步</button>
+            <span class="gstate" id="wizGoalState"></span>
           </div>
         </div>
-        <style>
-          #stageEmpty{height:100%;display:grid;place-content:center}
-          .stagecta{font:600 13px/1 inherit;color:#0B0F18;background:#3DE8FF;border:0;
-                    padding:10px 18px;border-radius:8px;cursor:pointer}
-        </style>
-        <video id="film" playsinline preload="auto"></video>
-        <video id="filmB" class="voff" playsinline preload="auto"></video>
-        <span class="badge" id="clipBadge"></span>
-        <span class="livetag" id="scaleTag"></span>
-      </div>
-      <div class="transport">
-        <button id="btnStart" title="回到开头 (Home)">
-          <svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 5h2v14H6zM20 5v14L9 12z"/></svg>
-        </button>
-        <button id="btnPlay" class="play" title="播放/暂停 (空格)">
-          <svg id="playIcon" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4l13 8-13 8z"/></svg>
-        </button>
-        <button id="btnEnd" title="到结尾 (End)">
-          <svg viewBox="0 0 24 24" fill="currentColor"><path d="M16 5h2v14h-2zM4 5v14l11-7z"/></svg>
-        </button>
-        <span class="tc"><b id="tcNow">00:00.0</b> / <span id="tcTotal">00:00.0</span></span>
-        <span class="pill" id="clipPill">—</span>
-        <span class="pill" id="ratePill" hidden title="连按 L 加速，按 K 或空格恢复 1x">1×</span>
-        <span class="pill" id="seamNote" title="临近段尾会提前预载下一段">段间已预载 · 成片连续</span>
-      </div>
-    </main>
 
-    <aside class="mins" id="insp">
-      <section class="sect" id="clipSect">
-        <h3>选中段</h3>
-        <div id="clipProps" class="meta">在时间线上点一段。</div>
-      </section>
-      <section class="sect">
-        <h3>素材信息</h3>
-        <div id="mediaProps" class="meta">还没选素材。</div>
-      </section>
-      <section class="sect grow" style="display:flex;flex-direction:column;min-height:0;">
-        <h3>指令日志</h3>
-        <div class="nllog" id="nlLog" style="max-height:170px"></div>
-        <h3 style="margin-top:12px">成品 <span class="pill" id="renderCount">0</span></h3>
-        <div class="rlist" id="renderList"></div>
-      </section>
-    </aside>
+        <!-- 阶段② 画面：剧本已自动生成，这里只关注画面本身 -->
+        <div class="wstage" id="wzBoard" hidden>
+          <div class="whead">
+            <span class="wgoal" id="wizBoardGoal"></span>
+            <span class="pill" id="wizBoardMeta"></span>
+          </div>
+          <div class="shots" id="wizShots"></div>
+          <div class="wfoot">
+            <button type="button" class="tbtn" id="wizRescript"
+                    title="重新写分镜（会清掉已生成的画面）">换剧本</button>
+            <button class="gbtn" id="wizRender" disabled>开始渲染</button>
+            <span class="gstate" id="wizBoardState">镜本文字可直接改，改完点 ↻ 只重生成这一镜。</span>
+          </div>
+        </div>
 
-    <section class="timeline">
-      <div class="tlhead">
-        <span id="tlInfo">—</span>
-        <span class="tllegend"><i class="k video"></i>剪辑（拖边缘去废镜头、拖中间排顺序）</span>
-        <div class="grow"></div>
-        <!-- 剪映式就地工具组：最高频的粗剪操作长在时间线上，不用抬头找顶栏 -->
-        <div class="tltools">
-          <button class="tbtn" id="btnSplit" title="在播放头处分割选中段 (S / B)">✂ 分割</button>
-          <button class="tbtn" id="btnMuteTl" title="选中段静音/取消 (M)">🔇 静音</button>
-          <button class="tbtn" id="btnDelTl" title="删除选中段 (⌫)">删除</button>
-          <span class="tlsep"></span>
-          <button class="tbtn magnet" id="btnSnap" title="吸附：拖动/裁剪时磁吸到相邻段边缘和播放头" aria-pressed="true">🧲 吸附</button>
-          <button class="tbtn" id="btnFit" title="缩放到完整时间线 (⇧Z)">适配</button>
-          <button class="tbtn" id="btnKeys" title="快捷键速查 (?)">⌨ 快捷键</button>
+        <!-- 阶段③ 成片：后台渲染 + 出口 -->
+        <div class="wstage" id="wzFinal" hidden>
+          <div class="whead"><span class="wgoal" id="wizFinalGoal"></span></div>
+          <div class="progress" style="max-width:520px"><i id="wizBar" style="width:0"></i></div>
+          <div class="gstate" id="wizFinalLog" style="min-height:64px;margin-top:10px;white-space:pre-wrap">…</div>
+          <div id="wizDone" hidden style="margin-top:8px">
+            <div style="font-size:14px;font-weight:800;color:#3DE8FF" id="wizDoneLine"></div>
+            <div style="display:flex;gap:10px;margin-top:14px;flex-wrap:wrap">
+              <a class="gbtn" id="wizDown" download style="display:none">下载 mp4</a>
+              <button type="button" class="tbtn" id="wizToCut">去粗剪台串排</button>
+              <button type="button" class="tbtn" id="wizToLib">去素材库</button>
+              <button type="button" class="gbtn ghost" id="wizAgain">再做一条</button>
+            </div>
+          </div>
         </div>
-        <div class="zoom">
-          <span>缩放</span>
-          <input type="range" id="zoom" min="12" max="120" value="36">
-        </div>
-      </div>
-      <div class="tlbody" id="tlBody">
-        <div class="ruler" id="ruler"></div>
-        <div class="lanes" id="lanes"><div class="lane video" id="track"></div></div>
-        <div class="playhead" id="playhead"></div>
-        <div class="snapline" id="snapline" hidden></div>
+
       </div>
     </section>
-  </section>
+
+    <!-- ---- 视图 2 素材库 ---- -->
+    <section class="tabpage" id="tabLib">
+      <div class="crumbs" id="crumbs"></div>
+      <div class="libbar">
+        <button class="gbtn" id="btnUploadLib">＋ 上传素材文件</button>
+        <input class="libsearch" id="libSearch" autocomplete="off" spellcheck="false"
+               placeholder="搜索素材名…（剪映式：边打字边过滤）">
+        <span style="font-size:12px;color:var(--dim)">双击预览，<b style="color:var(--ink1,#E8EEF9)">右键素材</b>可下载 / 重命名 / 移动到文件夹 / 删除；素材可直接拖到左侧文件夹归类。</span>
+        <div style="flex:1"></div>
+        <span class="pill" id="poolCount">0</span>
+        <span class="pill" id="uploadPct" hidden></span>
+      </div>
+      <div class="medialist" id="medialist2"></div>
+    </section>
+
+    <!-- ---- 视图 3 剪辑 ---- -->
+    <section class="tabpage" id="tabCut">
+      <main class="stagewrap">
+        <div class="stage" id="stage">
+          <div class="empty" id="stageEmpty">
+            <div style="height:100%;display:grid;place-content:center;gap:12px;text-align:center">
+              <div style="font-size:13px;color:#93A0B8">时间线还是空的——从左侧素材池拖素材进来，或右键素材选「加到时间线末尾」</div>
+              <button type="button" class="stagecta" onclick="switchTab('lib')">去素材库挑素材</button>
+            </div>
+          </div>
+          <style>
+            #stageEmpty{height:100%;display:grid;place-content:center}
+            .stagecta{font:600 13px/1 inherit;color:#0B0F18;background:#3DE8FF;border:0;
+                      padding:10px 18px;border-radius:8px;cursor:pointer}
+          </style>
+          <video id="film" playsinline preload="auto"></video>
+          <video id="filmB" class="voff" playsinline preload="auto"></video>
+          <span class="badge" id="clipBadge"></span>
+          <span class="livetag" id="scaleTag"></span>
+        </div>
+        <div class="transport">
+          <button id="btnStart" title="回到开头 (Home)">
+            <svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 5h2v14H6zM20 5v14L9 12z"/></svg>
+          </button>
+          <button id="btnPlay" class="play" title="播放/暂停 (空格)">
+            <svg id="playIcon" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4l13 8-13 8z"/></svg>
+          </button>
+          <button id="btnEnd" title="到结尾 (End)">
+            <svg viewBox="0 0 24 24" fill="currentColor"><path d="M16 5h2v14h-2zM4 5v14l11-7z"/></svg>
+          </button>
+          <span class="tc"><b id="tcNow">00:00.0</b> / <span id="tcTotal">00:00.0</span></span>
+          <span class="pill" id="clipPill">—</span>
+          <span class="pill" id="ratePill" hidden title="连按 L 加速，按 K 或空格恢复 1x">1×</span>
+          <span class="pill" id="seamNote" title="临近段尾会提前预载下一段">段间已预载 · 成片连续</span>
+        </div>
+      </main>
+
+      <aside class="mins" id="insp">
+        <section class="sect" id="clipSect">
+          <h3>选中段</h3>
+          <div id="clipProps" class="meta">在时间线上点一段。</div>
+        </section>
+        <section class="sect">
+          <h3>素材信息</h3>
+          <div id="mediaProps" class="meta">还没选素材。</div>
+        </section>
+        <section class="sect grow" style="display:flex;flex-direction:column;min-height:0;">
+          <h3>指令日志</h3>
+          <div class="nllog" id="nlLog" style="max-height:170px"></div>
+          <h3 style="margin-top:12px">成品 <span class="pill" id="renderCount">0</span></h3>
+          <div class="rlist" id="renderList"></div>
+        </section>
+      </aside>
+
+      <section class="timeline">
+        <div class="tlhead">
+          <span id="tlInfo">—</span>
+          <span class="tllegend"><i class="k video"></i>剪辑（拖边缘去废镜头、拖中间排顺序）</span>
+          <div class="grow"></div>
+          <!-- 剪映式就地工具组：最高频的粗剪操作长在时间线上，不用抬头找顶栏 -->
+          <div class="tltools">
+            <button class="tbtn" id="btnSplit" title="在播放头处分割选中段 (S / B)">✂ 分割</button>
+            <button class="tbtn" id="btnMuteTl" title="选中段静音/取消 (M)">🔇 静音</button>
+            <button class="tbtn" id="btnDelTl" title="删除选中段 (⌫)">删除</button>
+            <span class="tlsep"></span>
+            <button class="tbtn magnet" id="btnSnap" title="吸附：拖动/裁剪时磁吸到相邻段边缘和播放头" aria-pressed="true">🧲 吸附</button>
+            <button class="tbtn" id="btnFit" title="缩放到完整时间线 (⇧Z)">适配</button>
+            <button class="tbtn" id="btnKeys" title="快捷键速查 (?)">⌨ 快捷键</button>
+          </div>
+          <div class="zoom">
+            <span>缩放</span>
+            <input type="range" id="zoom" min="12" max="120" value="36">
+          </div>
+        </div>
+        <div class="tlbody" id="tlBody">
+          <div class="ruler" id="ruler"></div>
+          <div class="lanes" id="lanes"><div class="lane video" id="track"></div></div>
+          <div class="playhead" id="playhead"></div>
+          <div class="snapline" id="snapline" hidden></div>
+        </div>
+      </section>
+    </section>
+
+  </main>
 </div>
 
 
