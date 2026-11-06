@@ -96,7 +96,7 @@ function renderPool() {
   const poolCnt = document.getElementById("poolCountB");
   const libCnt = $("#poolCount");
   if (poolCnt) poolCnt.textContent = M.media.length;
-  if (libCnt) libCnt.textContent = M.media.filter(inView).length;
+  if (libCnt) libCnt.textContent = libSeen.length;   // 跟网格同口径：文件夹视图 × 搜索词
   $("#drop").classList.toggle("has", M.media.length > 0);
   const card = (m) => `
     <div class="mcard" data-id="${esc(m.id)}" title="双击预览 · 右键更多操作 · 悬停试播">
@@ -252,6 +252,7 @@ function openSub(anchor, items) {
     从素材库页加完自动跳粗剪台，让人看到它进了时间线。 */
 function mediaContextMenu(m, ctx, x, y) {
   if (!m) return;
+  stopHoverPreview();                // 别让浮动试播在菜单底下继续播
   const items = [
     { icon: "▶", label: "预览", hint: "双击", fn: () => openPreview(m.id) },
     { icon: "⬇", label: "下载到本地", fn: () => downloadMedia(m) },
@@ -872,7 +873,13 @@ function tick() {
 
 /* ------------------------------------------------------------ 撤销 / 保存 */
 function snapshot() {
-  M.undo.push({ clips: JSON.parse(JSON.stringify(M.clips)), sel: M.sel, t: M.t });
+  const s = { clips: JSON.parse(JSON.stringify(M.clips)), sel: M.sel, t: M.t };
+  const top = M.undo[M.undo.length - 1];
+  // 值没变就不重复压栈：输入框被重渲染时 Chromium 会补发一次合成 change，
+  // 把「改完之后」的状态也压进来，下一次 ⌘Z 就成了空操作（Playwright 抓到）。
+  if (top && top.sel === s.sel && top.t === s.t &&
+      JSON.stringify(top.clips) === s.clips) return;
+  M.undo.push(s);
   if (M.undo.length > 60) M.undo.shift();
   M.redo = [];
   updateUndoBtns();
@@ -961,15 +968,19 @@ function renderInspector() {
     $("#fIn").onchange = (e) => {
       const v = parseFloat(e.target.value);
       if (Number.isNaN(v)) return;
+      const nv = round3(clamp(v, 0, c.out - 0.2));
+      if (nv === c.in) return;               // 合成 change / 重输同值：不动撤销栈
       snapshot();
-      c.in = round3(clamp(v, 0, c.out - 0.2));
+      c.in = nv;
       clampTime(); renderAll(); saveSoon();
     };
     $("#fOut").onchange = (e) => {
       const v = parseFloat(e.target.value);
       if (Number.isNaN(v)) return;
+      const nv = round3(clamp(v, c.in + 0.2, m.dur || c.out));
+      if (nv === c.out) return;              // 同上：值没变就不算一步操作
       snapshot();
-      c.out = round3(clamp(v, c.in + 0.2, m.dur || c.out));
+      c.out = nv;
       clampTime(); renderAll(); saveSoon();
     };
     $("#btnSeekC").onclick = () => { pause(); seek(clipStartAbs(M.sel) + 0.01); };
@@ -1270,7 +1281,8 @@ function bindTimeline() {
     e.preventDefault();
   });
 
-  window.addEventListener("pointermove", (e) => {
+  /** 把一次指针位置应用到当前拖拽（真实 pointermove 和自动平移补帧共用）。 */
+  const applyDrag = (e) => {
     if (!mode) return;
     if (mode === "scrub") { seek(tAt(e.clientX)); return; }
     if (mode === "maybe-move") {
@@ -1309,9 +1321,39 @@ function bindTimeline() {
       renderTimeline(); renderInspector();
       syncVideo(); saveSoon();
     }
+  };
+
+  /* 边缘自动平移：拖拽悬到时间线左右边缘 48px 内时自动横滚，并按当前指针
+     位置持续重算拖拽——长时间线不滚过去就没法排后面的段（剪映同款手感）。 */
+  let lastPointer = null, panDir = 0, panRaf = 0;
+  const stopPan = () => {
+    panDir = 0;
+    if (panRaf) { cancelAnimationFrame(panRaf); panRaf = 0; }
+  };
+  const panTick = () => {
+    panRaf = 0;
+    if (!panDir || !mode) return stopPan();
+    body.scrollLeft += panDir * 16;
+    if (lastPointer) applyDrag(lastPointer);   // 滚了就按原指针位置重算落点/裁剪
+    panRaf = requestAnimationFrame(panTick);
+  };
+
+  window.addEventListener("pointermove", (e) => {
+    lastPointer = { clientX: e.clientX, clientY: e.clientY };
+    if (!mode) { stopPan(); return; }
+    const r = body.getBoundingClientRect();
+    const dir = e.clientX < r.left + 48 ? -1 : e.clientX > r.right - 48 ? 1 : 0;
+    if (dir !== panDir) {
+      panDir = dir;
+      if (panDir && !panRaf) panTick();
+      if (!panDir) stopPan();
+    }
+    applyDrag(e);
   });
 
   window.addEventListener("pointerup", () => {
+    stopPan();
+    lastPointer = null;
     hideSnap();
     if (mode === "trim" && start && start.pre) {
       pushUndo(start.pre); // 撤销点存"改动前"：拖完才把 pre 压栈
@@ -1386,6 +1428,7 @@ function bindTabs() {
 }
 
 function switchTab(t) {
+  stopHoverPreview();   // 卡片正被 hover 时切页，mouseleave 不保证触发，试播会残留解码
   document.body.dataset.tab = t;
   document.querySelectorAll("#vtab [data-tab]").forEach((x) => x.classList.toggle("on", x.dataset.tab === t));
   // 标签页显隐：body[data-tab] 管顶栏控件，.active 管页面本体——缺一不可
@@ -1976,13 +2019,17 @@ function bindUI() {
     if (meta && e.key.toLowerCase() === "z") {
       e.preventDefault(); e.shiftKey ? redo() : undo(); return;
     }
-    if (meta && (e.key === "+" || e.key === "=")) { e.preventDefault(); zoomStep(1); return; }
-    if (meta && e.key === "-") { e.preventDefault(); zoomStep(-1); return; }
+    // 时间线键只在剪辑页生效：在「生成素材/素材库」页按 s/m/j 不能暗地里改
+    // 一条看不见的时间线（混沌测试抓到的真 bug），空格也还给浏览器当翻页滚动
+    const onCut = document.body.dataset.tab === "cut";
+    if (meta && onCut && (e.key === "+" || e.key === "=")) { e.preventDefault(); zoomStep(1); return; }
+    if (meta && onCut && e.key === "-") { e.preventDefault(); zoomStep(-1); return; }
     if (meta) return;                       // 其余 ⌘/Ctrl 组合留给浏览器
     if (!meta && e.key === "?" ) { e.preventDefault(); toggleKeys(); return; }
     if (typing) return;
-    if (!meta && e.shiftKey && e.key === "Z") { e.preventDefault(); fitZoom(); return; }
+    if (!onCut) return;
     const k = e.key.toLowerCase();
+    if (e.shiftKey && k === "z") { e.preventDefault(); fitZoom(); return; }        // 适配
     if (k === "j") { e.preventDefault(); pause(); seek(M.t - 1); return; }        // 后退 1s
     if (k === "k") { e.preventDefault(); pause(); return; }                        // 停
     if (k === "l") {                                                               // 连按加速
