@@ -1738,7 +1738,8 @@ function wizRefreshRenderBtn() {
   const busy = ss.some((s) => s.state === "gen");
   const ready = ss.filter((s) => s.state === "ready").length;
   const b = document.getElementById("wizRender");
-  b.disabled = busy || !ready;
+  // 全部镜就绪才允许渲染：stale/error 的镜会被渲染静默丢掉，宁可让用户点一下 ↻
+  b.disabled = busy || !ss.length || ready !== ss.length;
   b.textContent = ss.length && ready === ss.length
     ? `开始渲染（${ss.length} 镜）` : `开始渲染（${ready}/${ss.length} 镜就绪）`;
 }

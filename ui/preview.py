@@ -1827,6 +1827,8 @@ def _wizard_start(body):
             raise ValueError("先选一个模板")
         params = body.get("params") or {}
         d["goal"] = str(body.get("goal") or params.get("TITLE") or tpl).strip()[:200]
+        d["template"] = tpl          # 存下模板与参数：镜本改动后 ↻ 直接按参数重建，不依赖 LLM
+        d["params"] = params
         dd = os.path.join(_wizard_dir(), d["id"])
         os.makedirs(dd, exist_ok=True)
         fn = "shot-0.html"
@@ -1923,13 +1925,24 @@ def _wizard_shot(did, body):
     text = str(body.get("text") or "").strip()
     if text and text != s.get("text"):
         s["text"] = text[:40]
+        if d.get("mode") == "template":
+            # 模板模式：镜本即模板 TITLE，改字＝改参数（↻ 重建时不走 LLM）
+            d.setdefault("params", {})["TITLE"] = s["text"]
         if s.get("html"):  # 改了镜本 → 画面过期，但不自动覆盖已确认的东西
             s["state"] = "stale"
     if body.get("gen"):
         s["state"] = "gen"
         _wizard_save(d)
         try:
-            s["html"] = _wizard_shot_html(d, s)
+            if d.get("mode") == "template":
+                from shortvideo import htmlfx
+                dd = os.path.join(_wizard_dir(), d["id"])
+                fn = f"shot-{int(s['i'])}.html"
+                htmlfx.gen_html(d.get("template") or "", d.get("params") or {},
+                                os.path.join(dd, fn))
+                s["html"] = fn
+            else:
+                s["html"] = _wizard_shot_html(d, s)
             s["state"] = "ready"
         except Exception:
             s["state"] = "error"
