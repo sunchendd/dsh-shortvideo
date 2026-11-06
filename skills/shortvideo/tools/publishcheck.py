@@ -22,6 +22,7 @@ import glob
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 
@@ -48,10 +49,25 @@ def ffprobe_exe():
         return None
 
 
+def ffmpeg_exe():
+    """两级回退：imageio_ffmpeg → 系统 ffmpeg；都没有才报可操作错误。"""
+    try:
+        import imageio_ffmpeg
+        return imageio_ffmpeg.get_ffmpeg_exe()
+    except ImportError:
+        pass
+    found = shutil.which("ffmpeg")
+    if found:
+        return found
+    raise RuntimeError(
+        "[x] 找不到 ffmpeg（发布检查必需）。请任选其一：\n"
+        "    pip install imageio-ffmpeg   # 自带静态 ffmpeg\n"
+        "    brew install ffmpeg          # macOS 用系统 ffmpeg（Linux: apt install ffmpeg）")
+
+
 def probe(path):
     """返回 (宽, 高, 时长, 视频编码, 音频编码, 字节数)。ffprobe 不在就用 ffmpeg 兜底。"""
-    import imageio_ffmpeg
-    ff = imageio_ffmpeg.get_ffmpeg_exe()
+    ff = ffmpeg_exe()
     out = subprocess.run([ff, "-hide_banner", "-i", path], capture_output=True, text=True).stderr
     w = h = dur = None
     vcodec = acodec = None
@@ -111,8 +127,16 @@ def check(content_path):
         if dur and dur > MAX_SECONDS:
             problems.append(f"时长 {dur:.0f}s > {MAX_SECONDS}s")
         if w and h:
+            landscape_authored = str(cfg.get("orientation") or "").lower() == "landscape"
             if h < w:
-                problems.append(f"{w}x{h} 是横屏，小红书竖屏更吃流量")
+                # 横屏是合法的画幅选择（16:9 科技快讯/图文快讯向）；
+                # 项目显式声明 orientation=landscape 时只提示差异，不当缺陷拦发布。
+                if landscape_authored:
+                    notes.append(f"{w}x{h} 横屏（项目声明 orientation=landscape）；"
+                                 f"小红书竖屏更吃流量，横屏适合 B 站/公众号/外发热讯")
+                else:
+                    problems.append(f"{w}x{h} 是横屏且未声明 orientation=landscape，"
+                                    f"小红书竖屏更吃流量")
             elif abs(w / h - 9 / 16) > 0.02 and abs(w / h - 3 / 4) > 0.05:
                 notes.append(f"{w}x{h} 非 9:16/3:4，可能被加黑边")
         if vc and vc not in ("h264", "hevc"):

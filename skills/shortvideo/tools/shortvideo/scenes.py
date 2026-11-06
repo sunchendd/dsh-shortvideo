@@ -225,11 +225,18 @@ class SceneAPI:
         """
         if not s or alpha <= 0.01:
             return
+        ts = R.type_scale()
+        landscape = R.W > R.H
         if y is None:
-            y = int(R.H * 1645 / 1920)
+            # 竖屏锚在 1645/1920；横屏抬到 0.80H——两行字幕（2×1.42×size+44）
+            # 底边留出进度条（H-52）不打架；0.83H 首渲压线实测。
+            y = int(R.H * (0.80 if landscape else 1645 / 1920))
         if size is None:
-            size = int(round(50 * R.W / 1080))
-        wrap_w = int(round(880 * R.W / 1080))
+            # 横屏字幕用小一号（44 基准）：官方横屏资讯片字幕普遍更小、
+            # 画面留给内容——50 基准在 1080p 下信息密度观感偏"少"（用户对比反馈）。
+            size = int(round((44 if landscape else 50) * ts))
+        wrap_w = int(round((760 if landscape else 880) * ts))
+        pill_w = int(round((820 if landscape else 940) * ts))
         s = R.sanitize(s, bold=True)
         emphasis = [R.sanitize(w, bold=True) for w in emphasis] if emphasis else emphasis
         a = round(R.clamp(alpha), 2)
@@ -243,10 +250,10 @@ class SceneAPI:
                 lines = SceneAPI.wrap(s, size, wrap_w, bold=True)
                 line_h = int(size * 1.42)
                 h = line_h * len(lines) + 44
-                layer, ox, oy = _layer(((R.W - 940) / 2, y - 22, (R.W + 940) / 2, y - 22 + h))
+                layer, ox, oy = _layer(((R.W - pill_w) / 2, y - 22, (R.W + pill_w) / 2, y - 22 + h))
                 d = ImageDraw.Draw(layer)
-                d.rounded_rectangle(((R.W - 940) / 2 - ox, y - 22 - oy,
-                                     (R.W + 940) / 2 - ox, y - 22 + h - oy),
+                d.rounded_rectangle(((R.W - pill_w) / 2 - ox, y - 22 - oy,
+                                     (R.W + pill_w) / 2 - ox, y - 22 + h - oy),
                                     radius=28, fill=R.CAPTION_BG + (int(R.CAPTION_BG_A * a),),
                                     outline=R.ACCENT + (int(60 * a),), width=2)
                 for i, ln in enumerate(lines):
@@ -267,10 +274,10 @@ class SceneAPI:
             lines = SceneAPI.wrap(plain, size, wrap_w, bold=True)
             line_h = int(size * 1.42)
             h = line_h * len(lines) + 44
-            layer, ox, oy = _layer(((R.W - 940) / 2, y - 22, (R.W + 940) / 2, y - 22 + h))
+            layer, ox, oy = _layer(((R.W - pill_w) / 2, y - 22, (R.W + pill_w) / 2, y - 22 + h))
             d = ImageDraw.Draw(layer)
-            d.rounded_rectangle(((R.W - 940) / 2 - ox, y - 22 - oy,
-                                 (R.W + 940) / 2 - ox, y - 22 + h - oy),
+            d.rounded_rectangle(((R.W - pill_w) / 2 - ox, y - 22 - oy,
+                                 (R.W + pill_w) / 2 - ox, y - 22 + h - oy),
                                 radius=28, fill=R.CAPTION_BG + (int(R.CAPTION_BG_A * a),),
                                 outline=R.ACCENT + (int(60 * a),), width=2)
             flags = [hi for _seg, hi in runs]
@@ -485,7 +492,11 @@ class SceneAPI:
         return out
 
     @staticmethod
-    def progress_bar(img, ratio, y=1868):
+    def progress_bar(img, ratio, y=None):
+        # 竖屏锚在 1868（=1920-52）；横屏写死 1868 会掉到画布外（整条消失），
+        # 所以默认一律贴底 R.H-52，竖屏与旧值逐像素一致。
+        if y is None:
+            y = R.H - 52
         d = ImageDraw.Draw(img)
         d.rounded_rectangle((90, y, R.W - 90, y + 8), radius=4, fill=(255, 255, 255, 28))
         d.rounded_rectangle((90, y, 90 + (R.W - 180) * R.clamp(ratio), y + 8),
@@ -632,16 +643,20 @@ class SceneAPI:
         """AI 合成语音标识（平台合规要求：合成人声需显著标识）。"""
         if not text:
             return
-        y = R.H - 104 if y is None else y     # 进度条在 1868，标识放它上方不打架
+        ts = R.type_scale()
+        if y is None:
+            # 竖屏在进度条上方（R.H-104）；横屏字幕带占住底部，标识挪到右上角，
+            # 不再压字幕（tech-news 首渲实测盖住「当天」两个字）。
+            y = 64 if R.W > R.H else R.H - 104
         x = R.W - 40 if x is None else x
         # 字号/位置也随画布缩放（快速预览 720×1280 时 24px 会相对变大、贴边）
-        fs = max(14, int(round(24 * R.W / 1080)))
+        fs = max(14, int(round(24 * ts)))
         f = R.font(fs, bold=False)
         tw = f.getlength(text)
         # 这个标识是**合规要求**，浅色主题下白字白底等于没写。
         # 按主题取墨色：深色底用白、浅色底用深墨。
         ink = (18, 22, 28) if getattr(R, "LIGHT", False) else (255, 255, 255)
-        pad_y = int(round(20 * R.W / 1080))
+        pad_y = int(round(20 * ts))
         layer, ox, oy = _layer((x - tw - fs, y - pad_y, x, y + pad_y), pad=2)
         d = ImageDraw.Draw(layer)
         d.rounded_rectangle((x - tw - fs - ox, y - pad_y - oy, x - ox, y + pad_y - oy),

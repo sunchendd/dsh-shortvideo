@@ -73,10 +73,10 @@ def build(raw, out_path, w=W, h=H):
     R.set_theme(raw.get("theme"))
     c = _spec(raw)
     accent = cover2._hl_color() or tuple(c["accent"])
-    bg_top, bg_bot = R.INK["900"], R.INK["950"]
-    img = Image.linear_gradient("L").resize((w, h))
-    img = Image.composite(Image.new("RGB", (w, h), bg_bot),
-                          Image.new("RGB", (w, h), bg_top), img)
+    bg_bot = R.INK["950"]
+    img = R.background_image(w, h)
+    if img is None:
+        img = Image.new("RGB", (w, h), bg_bot)   # 无生成资产：纯色兜底
     d = ImageDraw.Draw(img, "RGBA")
     fg, dim, faint = R.INK["0"], R.INK["300"], R.INK["400"]
     x0, x1 = M, w - M

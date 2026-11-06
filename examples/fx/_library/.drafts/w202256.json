@@ -1,0 +1,39 @@
+{
+ "id": "w202256",
+ "mode": "link",
+ "orientation": "landscape",
+ "name": "",
+ "shots": [
+  {
+   "i": 0,
+   "text": "为什么飞机窗户是圆的",
+   "note": "巨型标题裁切显形",
+   "dur": 4.0,
+   "html": null,
+   "state": "none"
+  },
+  {
+   "i": 1,
+   "text": "方角应力集中，容易裂",
+   "note": "方框与圆框对比，方角标红",
+   "dur": 5.0,
+   "html": null,
+   "state": "none"
+  },
+  {
+   "i": 2,
+   "text": "圆角把应力摊匀",
+   "note": "应力线在圆角摊开的示意",
+   "dur": 4.0,
+   "html": null,
+   "state": "none"
+  }
+ ],
+ "created": "2026-11-06 20:22:56",
+ "url": "http://127.0.0.1:18999/",
+ "link_title": "PagedAttention 原理解析",
+ "goal": "PagedAttention 原理解析",
+ "link_text": "PagedAttention 原理解析 PagedAttention vLLM 通过分页管理 KV 缓存，显存浪费从 60-80% 降到 1% 以下， 吞吐量提升 2-4 倍，成为推理服务的事实标准。",
+ "updated": "2026-11-06 20:22:56",
+ "media": null
+}

@@ -18,16 +18,23 @@
  */
 
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, openSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, openSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import http from 'node:http';
 
 export const name = 'shortvideo';
 export const inject = ['webServer', 'connection', 'tools'];
 
-/** Same-origin mount point of the workbench. */
-const PREFIX = '/shortvideo';
+/** Same-origin mount points. One sidebar panel, one backend process:
+ *  /videowork  → 视频工作台（侧边栏面板指向这里；上传/剪辑实拍视频）
+ *  /shortvideo → 帧级剪辑台（/app/…；只保留直连挂载，侧边栏已无独立入口，
+ *                工作台页面里也没有跳过去的链接）
+ *  面板页发起的内部请求会被 rewrite 统一归到 /shortvideo/*
+ *  ——两个挂载指向同一条后端，跨挂载引用同源可用。 */
+const PREFIXES = ['/shortvideo', '/videowork'];
+const PREFIX = PREFIXES[0];
 /** Host action route the sidebar calls. */
 const ROUTE = '/api/shortvideo';
 /** Actions shared by the route and the tool. */
@@ -67,9 +74,14 @@ export function rewrite(body) {
   return out;
 }
 
+/** Repo root: this file lives in <repo>/dsh-plugin/, so two levels up is the repo.
+ *  Zero-config and follows the repo when it moves (link: installs keep the symlink
+ *  resolved to the real repo path, so import.meta.url still lands inside it). */
+const DEFAULT_REPO = join(dirname(fileURLToPath(import.meta.url)), '..');
+
 export function apply(ctx, config = {}) {
   const port = Number(config.port ?? 8099);
-  const repo = String(config.repo ?? '/root/dsh-shortvideo');
+  const repo = String(config.repo ?? DEFAULT_REPO);
   const home = process.env.DSH_HOME ?? join(homedir(), '.dsh');
   const logPath = join(home, 'shortvideo', 'server.log');
   const pythonOverride = typeof config.python === 'string' && config.python !== '' ? config.python : '';
@@ -93,11 +105,14 @@ export function apply(ctx, config = {}) {
     ].filter((candidate) => candidate !== '');
   }
 
-  /** First interpreter that can import the render dependencies. */
+  /** First interpreter that can render: import PIL plus (imageio_ffmpeg OR a system
+   *  ffmpeg on PATH — the toolchain falls back to it). macOS + brew ffmpeg passes. */
   function pickPython() {
     if (python !== '') return python;
+    const probe = 'import PIL, shutil, importlib.util, sys; '
+      + 'sys.exit(0 if importlib.util.find_spec("imageio_ffmpeg") or shutil.which("ffmpeg") else 1)';
     for (const candidate of candidates()) {
-      const probeRun = spawnSync(candidate, ['-c', 'import PIL, imageio_ffmpeg'], { stdio: 'ignore', timeout: 15000 });
+      const probeRun = spawnSync(candidate, ['-c', probe], { stdio: 'ignore', timeout: 15000 });
       if (probeRun.status === 0) {
         python = candidate;
         return python;
@@ -127,14 +142,71 @@ export function apply(ctx, config = {}) {
     return false;
   }
 
+  /** PIDs of OUR editor listening on the port: stale instances this Harness
+   *  process has no handle on (spawned detached, outlived an app restart).
+   *  Only preview.py is ever reclaimed — a foreign squatter is left alone. */
+  function stalePids() {
+    const listing = spawnSync('lsof', ['-ti', `tcp:${port}`, '-sTCP:LISTEN'], { encoding: 'utf8', timeout: 5000 });
+    const pids = String(listing.stdout ?? '').split('\n')
+      .map((line) => Number.parseInt(line, 10)).filter((pid) => Number.isInteger(pid) && pid > 0);
+    const ours = [];
+    for (const pid of pids) {
+      const command = spawnSync('ps', ['-p', String(pid), '-o', 'command='], { encoding: 'utf8', timeout: 5000 });
+      if (String(command.stdout ?? '').includes(editorPath)) ours.push(pid);
+    }
+    return ours;
+  }
+
+  /** SIGTERM stale editor instances (whole process group, so render children go too). */
+  function killStale() {
+    const pids = stalePids();
+    for (const pid of pids) {
+      try { process.kill(-pid, 'SIGTERM'); }
+      catch { try { process.kill(pid, 'SIGTERM'); } catch { /* already gone */ } }
+    }
+    return pids.length;
+  }
+
+  /** Wait until reclaimed instances have released the port. */
+  async function waitPortFree(ms = 3000) {
+    const deadline = Date.now() + ms;
+    while (Date.now() < deadline) {
+      if (stalePids().length === 0) return true;
+      await new Promise((resolveWait) => setTimeout(resolveWait, 200));
+    }
+    return false;
+  }
+
+  /** One timestamped line per spawn: the log used to hold bare banners,
+   *  so a history of 30 restarts could not be told apart from a crash loop. */
+  function logSpawn(interpreter) {
+    try { appendFileSync(logPath, `[shortvideo] ${new Date().toISOString()} spawn port=${port} python=${interpreter}\n`); }
+    catch { /* logging must never block a start */ }
+  }
+
+  /** Describe whatever is listening on the port right now (for error hints). */
+  function portHolder() {
+    const listing = spawnSync('lsof', ['-nP', '-iTCP', `:${port}`, '-sTCP:LISTEN'], { encoding: 'utf8', timeout: 5000 });
+    return String(listing.stdout ?? '').split('\n').slice(1).map((line) => line.trim()).filter(Boolean).join('; ');
+  }
+
   /** Start the editor if it is not already listening. */
   async function start() {
     if (await probe()) return { running: true, port, spawned: false };
     if (!installed) {
       return { running: false, port, error: `找不到编辑器：${editorPath}（在 config.repo 里指定仓库路径）` };
     }
+    // Probe failed but a stale editor may still hold the port — reclaim it first,
+    // otherwise the fresh spawn cannot bind and every retry burns 12 seconds.
+    killStale();
+    if (!(await waitPortFree())) {
+      const holder = portHolder();
+      return { running: false, port,
+        error: `端口 ${port} 被非本插件的进程占用，无法启动${holder ? `（占用者：${holder}）` : ''}` };
+    }
     const interpreter = pickPython() || 'python3';
     mkdirSync(dirname(logPath), { recursive: true });
+    logSpawn(interpreter);
     const logFd = openSync(logPath, 'a');
     child = spawn(interpreter, [editorPath, '--port', String(port)], {
       cwd: repo,
@@ -144,12 +216,22 @@ export function apply(ctx, config = {}) {
     });
     child.unref();
     const up = await waitUntilUp();
-    return { running: up, port, spawned: true, pid: child.pid, python: interpreter, log: logPath,
-      ...(up ? {} : { error: `启动 12 秒仍未响应，看日志：${logPath}` }) };
+    if (!up) {
+      const holder = portHolder();
+      return { running: false, port, spawned: true, pid: child.pid, python: interpreter, log: logPath,
+        error: `启动 12 秒仍未响应${holder ? `；端口占用：${holder}` : ''}，看日志：${logPath}` };
+    }
+    return { running: true, port, spawned: true, pid: child.pid, python: interpreter, log: logPath };
   }
 
   function stop() {
-    if (child === null) return { running: false, stopped: false, reason: '这个进程不是插件启动的' };
+    if (child === null) {
+      // Handle lost (the detached editor survived a Harness restart): reclaim by port.
+      const reclaimed = killStale();
+      return reclaimed > 0
+        ? { running: false, stopped: true, reclaimed }
+        : { running: false, stopped: false, reason: '端口上没有旧编辑器实例' };
+    }
     try {
       process.kill(-child.pid, 'SIGTERM');
     } catch {
@@ -184,13 +266,17 @@ export function apply(ctx, config = {}) {
   }
 
   /** Proxy one request to the editor, rewriting textual responses. */
-  function proxy(request, response) {
+  function proxy(request, response, prefix) {
     const incoming = new URL(request.url ?? '/', 'http://127.0.0.1');
-    let rest = incoming.pathname.slice(PREFIX.length);
+    let rest = incoming.pathname.slice(prefix.length);
     if (rest === '') rest = '/';
     const headers = { ...request.headers };
     delete headers.host;
     delete headers['accept-encoding'];      // keep bodies intact for rewriting
+    // 告诉后端这次请求来自哪个挂载：/shortvideo（帧级剪辑台）的根要落到
+    // 项目选择页，/videowork（视频工作台）的根才是素材中心——裸 8099 直连
+    // 没有这个头，保持历史行为（根 = 素材中心）。
+    headers['x-sv-prefix'] = prefix;
 
     const upstream = http.request({
       host: '127.0.0.1',
@@ -238,9 +324,10 @@ export function apply(ctx, config = {}) {
   }
 
   ctx.inject(['webServer'], (webCtx) => {
+    for (const mountPrefix of PREFIXES) {
     webCtx.effect(() => webCtx.webServer.register({
       kind: 'prefix',
-      path: PREFIX,
+      path: mountPrefix,
       handler: async (request, response) => {
         if (!(await probe())) {
           const started = await start();
@@ -251,9 +338,10 @@ export function apply(ctx, config = {}) {
             return;
           }
         }
-        proxy(request, response);
+        proxy(request, response, mountPrefix);
       },
-    }), 'shortvideo: proxy route');
+    }), `shortvideo: proxy route ${mountPrefix}`);
+    }
   });
 
   ctx.effect(() => ctx.connection.fetch.register({

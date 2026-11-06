@@ -36,8 +36,12 @@ from PIL import Image, ImageDraw
 # 自动 exec 到那个 venv，用户不用记路径。
 def _bootstrap_venv():
     import importlib.util as _u
-    need = ["PIL", "edge_tts", "imageio_ffmpeg"]
-    if all(_u.find_spec(m) for m in need):
+    import shutil as _sh
+    need = ["PIL", "edge_tts"]
+    # ffmpeg 两级回退：imageio_ffmpeg 可导入 或 系统 ffmpeg 在 PATH，二者有其一即可；
+    # PIL / edge_tts 仍是硬依赖。
+    has_ffmpeg = bool(_u.find_spec("imageio_ffmpeg")) or bool(_sh.which("ffmpeg"))
+    if all(_u.find_spec(m) for m in need) and has_ffmpeg:
         return
     skill_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     venv_dir = os.path.join(skill_dir, ".venv")
@@ -48,10 +52,13 @@ def _bootstrap_venv():
         if os.path.exists(cand) and os.path.realpath(sys.prefix) != os.path.realpath(venv_dir):
             print(f"[env] 当前 Python 缺依赖，切到 {cand}", flush=True)
             os.execv(cand, [cand] + sys.argv)
+    missing = [m for m in need if not _u.find_spec(m)]
+    extra = [] if has_ffmpeg else ["ffmpeg(imageio_ffmpeg 或系统 PATH 均无)"]
     raise SystemExit(
-        "[x] 缺少运行依赖（Pillow / edge-tts / imageio-ffmpeg）。\n"
+        "[x] 缺少运行依赖（" + " / ".join(missing + extra) + "）。\n"
         "    请在仓库根目录运行 ./install.sh，或：\n"
-        "    python3 -m venv .venv && .venv/bin/pip install -r requirements.txt")
+        "    python3 -m venv .venv && .venv/bin/pip install -r requirements.txt\n"
+        "    （只缺 ffmpeg 时也可：pip install imageio-ffmpeg 或 brew install ffmpeg）")
 
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -945,7 +952,8 @@ def main():
                     help="并行分段数（默认 auto=min(4, 核数//2)；1=单进程边渲边编）")
     ap.add_argument("--keep-segments", action="store_true", help="保留并行中间分段文件")
     ap.add_argument("--preset", default="medium", help="x264 preset（veryfast 更快）")
-    ap.add_argument("--crf", type=int, default=20)
+    ap.add_argument("--crf", type=int, default=18,
+                    help="x264 CRF（默认 18；20 会糊掉 fx 模板的细线和粒子，实测对比后下调）")
     ap.add_argument("--build-dir", default=None)
     ap.add_argument("--clean", action="store_true", help="先清空 build 目录（含 TTS 缓存）")
     ap.add_argument("--no-check", action="store_true", help="跳过成片自检")
@@ -984,6 +992,7 @@ def main():
     topic = load_topic(args.topic)
     ctx = dict(cfg.get("ctx", {}))
     ctx["content"] = cfg          # 题材包可以读 title/cover/deck 等全文
+    ctx["slug"] = os.path.splitext(os.path.basename(args.content))[0].replace(".content", "")
     ctx.update(topic.prepare(ctx) if hasattr(topic, "prepare") else {})
     scene_fns = topic.build(ctx)
     missing = [s["id"] for s in cfg["shots"] if s["id"] not in scene_fns]
@@ -1081,6 +1090,18 @@ def main():
                                   item["dur"] - lead - tail)
         # 词级时间戳（edge-tts WordBoundary）→ 字幕逐词高亮；没有就退化成整句高亮
         item["words"] = words_fn(item["wav"]) if words_fn else []
+
+    # ---------- htmlfx：fx 镜头先截帧（在渲染前，缓存命中则秒过） ----------
+    # timeline item 里带 _deck 才能判 kind；这里从 cfg["deck"] 补上。
+    _deck = cfg.get("deck") or {}
+    for item in timeline:
+        item["_deck"] = _deck.get(str(item.get("id"))) or {}
+    if any(str((it.get("_deck") or {}).get("kind")) == "fx" for it in timeline):
+        from shortvideo import htmlfx as _htmlfx
+        _hits = _htmlfx.prerender(args.content, timeline, w, h, fps,
+                                  log=lambda s: print(s))
+        if any(not h.get("cached") for h in _hits):
+            print(f"[fx] 预渲染完成：{len(_hits)} 个 fx 镜头")
 
     if not args.no_lint:
         print_lint(lint_script(cfg, timeline, degraded=degraded), strict=args.strict)

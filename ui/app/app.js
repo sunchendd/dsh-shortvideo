@@ -16,11 +16,6 @@ const fmtTC = (t) => {
   return `${String(m).padStart(2, "0")}:${s.toFixed(2).padStart(5, "0")}`;
 };
 
-const THEMES = [
-  ["porcelain", "瓷白"], ["rice-paper", "宣纸"], ["arctic", "极地"],
-  ["midnight", "午夜"], ["graphite", "石墨"], ["jade", "青玉"],
-  ["noir-gold", "黑金"], ["aubergine", "茄紫"],
-];
 const KIND_NAME = { big: "大字", compare: "对比", flow: "流程", cards: "卡片", stat: "数字" };
 
 const S = {
@@ -37,7 +32,6 @@ const S = {
   frameTimer: null,
   saveTimer: null,
   raf: 0,
-  panel: "assets",
 };
 
 /* ------------------------------------------------------------ 取数据 */
@@ -59,12 +53,9 @@ async function boot() {
   const slug = decodeURIComponent((location.hash || "").replace("#", "")) || null;
   let target = slug;
   if (!target) {
-    try {
-      const list = await jget("/api/projects");
-      target = (list.projects || [])[0]?.slug;
-    } catch (e) { /* 服务未就绪 */ }
+    try { target = (await jget("/api/latest")).slug; } catch (e) { /* 服务未就绪 */ }
   }
-  if (!target) return showEmpty("没有可编辑的项目");
+  if (!target) return showEmpty("没有项目——在终端用 `sv new \"标题\"` 建一条，或先做一条成片");
   await loadProject(target);
   bindKeys();
   bindPalette();
@@ -89,9 +80,6 @@ async function loadProject(slug) {
   S.edited = false;
   S.lastSaved = JSON.stringify(snapshot());
   $("#titleInput").value = S.proj.title;
-  $("#fTheme").innerHTML = THEMES
-    .map(([k, n]) => `<option value="${k}" ${k === S.proj.theme ? "selected" : ""}>${n}</option>`)
-    .join("");
   $("#fVoice").value = S.proj.voice || "yunxi";
   renderTransition();
   $("#tcTotal").textContent = fmtTC(S.proj.total);
@@ -101,7 +89,6 @@ async function loadProject(slug) {
   renderTimeline();
   renderInspector();
   requestFrame(true);
-  refreshQA();
   const f = filmEl();
   f.removeAttribute("src");
   f.load();
@@ -133,6 +120,50 @@ function showEmpty(msg) {
 function clearEmpty() {
   const box = $("#stage") && $("#stage").querySelector(".empty");
   if (box) box.style.display = "none";
+}
+
+/* 本地即时体检：不依赖跑 QA，改一个字就能重算。 */
+function localChecks() {
+  const out = [];
+  const shotOf = (i) => `镜头 ${String(i + 1).padStart(2, "0")}`;
+  S.proj.shots.forEach((sh, i) => {
+    const nums = (t) => (String(t).match(/\d+(?:\.\d+)?/g) || []);
+    const inDeck = nums(JSON.stringify(sh.deck || {}));
+    const miss = [...new Set(nums(sh.narration))].filter((x) => !inDeck.includes(x));
+    if (miss.length) {
+      out.push({ name: `${shotOf(i)} 口播与画面数字不一致`,
+                 detail: `口播有 ${miss.slice(0, 3).join("、")}，画面上没有` });
+    }
+    const chars = sh.narration.replace(/[\s，。！？、；：""'']/g, "").length;
+    const rate = chars / Math.max(0.5, sh.duration);
+    if (rate > 6.2) {
+      out.push({ name: `${shotOf(i)} 语速偏快`,
+                 detail: `${rate.toFixed(1)} 字/秒，建议删字或加到 ${(chars / 6).toFixed(1)}s` });
+    }
+    if (!String(sh.narration || "").trim()) {
+      out.push({ name: `${shotOf(i)} 没有口播`, detail: "这一镜会是静音" });
+    }
+  });
+  const n = (S.proj.title || "").trim().length;
+  if (n > 20) out.push({ name: "标题超过 20 字", detail: `现在 ${n} 字，信息流会截断` });
+  const hook = S.proj.shots[0];
+  if (hook && hook.duration > 8) {
+    out.push({ name: "首镜偏长", detail: `${hook.duration.toFixed(1)}s，前 3 秒要留住人，建议 ≤8s` });
+  }
+  return out;
+}
+
+/* ------------------------------------------------------------ 本地体检徽章
+   检查面板已按需移除：问题只在这里冒头——有毛病才出现，没有就不占地方。 */
+function updateIssuePill() {
+  const pill = $("#issuePill");
+  if (!pill) return;
+  const bad = localChecks();
+  if (!bad.length) { pill.hidden = true; return; }
+  pill.hidden = false;
+  pill.textContent = `待修 ${bad.length}`;
+  pill.title = bad.map((x) => "· " + x.name + (x.detail ? "：" + x.detail : "")).join("\n");
+  pill.onclick = () => toast(bad.map((x) => x.name).join("；"), true);
 }
 
 /* ------------------------------------------------------------ 时间线 */
@@ -246,8 +277,12 @@ function shotAt(t) {
 }
 
 /* ------------------------------------------------------------ 画布尺寸
-   9:16 的画布必须按容器高度等比缩放，否则会溢出到时间线上。
-   这里用 ResizeObserver 跟随窗口变化，不写死像素。 */
+   画布按项目 size 等比缩放（竖屏 9:16 / 横屏 16:9 都成立），
+   用 ResizeObserver 跟随窗口变化，不写死像素。 */
+function projAspect() {
+  const size = (S.proj && S.proj.size) || [1080, 1920];
+  return Math.max(0.3, Math.min(3, (+size[0] || 1080) / (+size[1] || 1920)));
+}
 function fitStage() {
   const wrap = document.querySelector(".canvaswrap");
   if (!wrap) return;
@@ -255,8 +290,9 @@ function fitStage() {
   const padY = 76;          // 上下留白 + 传输控件
   const availH = box.height - padY;
   const availW = box.width - 120;
-  const h = Math.min(availH, availW * 16 / 9);
-  const w = h * 9 / 16;
+  const ar = projAspect();               // w/h
+  const h = Math.min(availH, availW / ar);
+  const w = h * ar;
   const st = $("#stage");
   st.style.height = Math.max(180, h) + "px";
   st.style.width = Math.max(101, w) + "px";
@@ -418,6 +454,7 @@ function pause() {
 
 /* ------------------------------------------------------------ 检查器 */
 function renderInspector() {
+  if (typeof updateIssuePill === "function") updateIssuePill();
   const sh = S.proj.shots[S.sel];
   if (!sh) return;
   $("#fKind").value = sh.kind || "big";
@@ -485,6 +522,8 @@ function renderDeckFields(sh) {
     html += inp("unit", "单位", d.unit, "倍");
     html += inp("label", "这数字是什么", d.label);
     html += inp("note", "补充一句", d.note);
+  } else if (sh.kind === "fx") {
+    return renderFxPanel(sh);          // 动效面板自己接管整个 画面文字 区
   } else {
     const items = d.items || [];
     const n = sh.kind === "cards" ? 4 : 3;
@@ -505,6 +544,124 @@ function renderDeckFields(sh) {
       t = setTimeout(() => { patchDeck(sh, el.dataset.dk, val); }, 350);
     };
   });
+}
+
+/* ------------------------------------------------------------ 动效面板（fx）
+   fx 镜头 = examples/fx/<slug>/<shot>.html（AI 生成的 HTML 动效，headless
+   Chrome 逐帧截屏）。面板做三件事：选模板填参数、AI 一句话生成、预览帧。 */
+async function fxTemplates(force = false) {
+  if (!S.fxTemplates || force) {
+    try {
+      const r = await fetch("/api/fx/templates").then((x) => x.json());
+      S.fxTemplates = r.templates || [];
+      S.fxChrome = !!r.chrome;
+      S.fxLLM = !!r.llm;
+    } catch { S.fxTemplates = []; }
+  }
+  return S.fxTemplates || [];
+}
+
+async function renderFxPanel(sh) {
+  const box = $("#fDeck");
+  const tpls = await fxTemplates();
+  const cur = sh.deck || {};
+  const saved = cur.fx_template || (tpls[0] && tpls[0].id) || "";
+  const params = cur.fx_params || {};
+  const tpl = tpls.find((t) => t.id === saved) || tpls[0];
+  const paramRows = (tpl ? Object.entries(tpl.defaults || {}) : []).map(([k, v]) => {
+    const val = params[k] !== undefined ? params[k] : v;
+    const isLong = Array.isArray(v) || String(v).length > 28;
+    const shown = Array.isArray(val) ? val.join("\n") : String(val);
+    const label = { TITLE: "标题", SUB: "副标", LOGOS: "LOGO（每行一个）", KICKER: "角标",
+                    POINTS: "要点（每行一条，**词**高亮）", FOOTER: "脚注", VALUE: "数值",
+                    DECIMALS: "小数位", SUFFIX: "后缀", LABEL: "标签", SUB2: "副标",
+                    BG: "底色", ACCENT: "品牌色", AMBER: "高亮色", INK: "墨色",
+                    DURATION: "时长（秒）" }[k] || k;
+    return isLong
+      ? `<div class="dk"><label>${esc(label)}</label>
+           <textarea data-fxp="${esc(k)}" rows="3">${esc(shown)}</textarea></div>`
+      : `<div class="dk"><label>${esc(label)}</label>
+           <input data-fxp="${esc(k)}" value="${esc(shown)}"></div>`;
+  }).join("");
+  box.innerHTML = `
+    <div class="dk"><label>动效模板</label>
+      <select id="fxTpl">
+        ${tpls.map((t) => `<option value="${esc(t.id)}" ${t.id === (tpl && tpl.id) ? "selected" : ""}>${esc(t.name || t.id)}</option>`).join("")}
+      </select>
+      <div class="meta">${esc((tpl && tpl.note) || "")}</div>
+    </div>
+    ${paramRows}
+    <div class="shotops">
+      <button class="tbtn primary" id="fxApply" ${S.fxChrome === false ? "disabled" : ""}>重渲动效</button>
+      <button class="tbtn" id="fxTplRefresh" title="重新读模板列表">刷新模板</button>
+    </div>
+    <div class="dk"><label>AI 生成（一句话描述画面）</label>
+      <input id="fxBrief" placeholder="例：像素网格拼出标题，蓝线展开，副标浮现"></div>
+    <div class="shotops">
+      <button class="tbtn" id="fxAi" ${S.fxLLM === false ? "disabled" : ""}>AI 生成动效</button>
+      <span class="meta" id="fxState">${
+        S.fxChrome === false ? "⚠ 未找到 Chrome，无法截帧" :
+        S.fxLLM === false ? "模板模式（配 SV_LLM_* 后可用 AI 生成）" : "模板 + AI 都可用"}</span>
+    </div>
+    <div class="meta" id="fxMsg"></div>
+    <div class="fxprev"><img id="fxPrevImg" alt="动效预览" src=""></div>`;
+
+  const q = (s) => box.querySelector(s);
+  const curParams = () => {
+    const out = {};
+    box.querySelectorAll("[data-fxp]").forEach((el) => {
+      const k = el.dataset.fxp;
+      const def = (tpl && tpl.defaults || {})[k];
+      out[k] = Array.isArray(def) ? el.value.split("\n").map((x) => x.trim()).filter(Boolean)
+        : (typeof def === "number" && !isNaN(parseFloat(el.value)) && !/^\s*$/.test(el.value)
+            ? parseFloat(el.value) : el.value);
+    });
+    return out;
+  };
+  const refreshPrev = () => {
+    q("#fxPrevImg").src = `/api/fx/preview?slug=${encodeURIComponent(S.slug)}&shot=${encodeURIComponent(sh.id)}&t=${(S.t - (sh.start || 0)).toFixed(1)}&r=${Date.now()}`;
+  };
+
+  q("#fxTpl").onchange = async (e) => {
+    beginEdit();
+    commit(() => { sh.deck = { ...sh.deck, kind: "fx", fx_template: e.target.value, fx_params: {} }; }, { undo: false });
+    renderInspector();
+  };
+  q("#fxTplRefresh").onclick = async () => { await fxTemplates(true); renderInspector(); };
+  q("#fxApply").onclick = async () => {
+    const b = q("#fxApply");
+    b.disabled = true; q("#fxMsg").textContent = "截帧中（首渲要起一个 headless Chrome，约几秒~几十秒）…";
+    try {
+      const r = await jpost("/api/fx/build", { slug: S.slug, shot: sh.id,
+        template: q("#fxTpl").value, params: curParams() });
+      beginEdit();
+      commit(() => { sh.deck = { ...sh.deck, kind: "fx", fx_template: r.template, fx_params: curParams() }; }, { undo: false });
+      toast("动效已生成并接管这个镜头");
+      S.frameRev = (S.frameRev || 0) + 1;
+      requestFrame(true);
+    } catch (e) {
+      q("#fxMsg").textContent = `失败：${e.message || e}`;
+      b.disabled = false;
+    }
+  };
+  q("#fxAi").onclick = async () => {
+    const brief = (q("#fxBrief").value || "").trim();
+    if (!brief) { q("#fxMsg").textContent = "先写一句画面描述"; return; }
+    const b = q("#fxAi");
+    b.disabled = true; q("#fxMsg").textContent = "AI 生成中（含一帧冒烟验证）…";
+    try {
+      await jpost("/api/fx/ai", { slug: S.slug, shot: sh.id, brief, dur: sh.duration });
+      beginEdit();
+      commit(() => { sh.deck = { ...sh.deck, kind: "fx" }; }, { undo: false });
+      toast("AI 动效已生成并接管这个镜头");
+      S.frameRev = (S.frameRev || 0) + 1;
+      requestFrame(true);
+    } catch (e) {
+      q("#fxMsg").textContent = `失败：${e.message || e}`;
+      b.disabled = false;
+    }
+  };
+  refreshPrev();
 }
 
 /** 把 "left.label" / "items.0.t" 这种路径写回 deck 并保存。 */
@@ -616,6 +773,11 @@ function snapshot() {
    素材优先用原有 lines，其次从口播里按句切。 */
 function defaultDeck(kind, sh) {
   const old = sh.deck || {};
+  if (kind === "fx") {
+    // fx 的画面在 examples/fx/<slug>/<shot>.html，deck 只存 kind；
+    // fx_params 留给动效面板回填表单用
+    return { kind, fx_params: old.fx_params || {} };
+  }
   const lines = (old.lines || []).slice();
   if (!lines.length) {
     lines.push(...String(sh.narration || "").split(/[，。！？；]/).map((x) => x.trim()).filter(Boolean));
@@ -755,7 +917,6 @@ function applySnapshot(snap) {
   S.sel = Math.min(S.sel, S.proj.shots.length - 1);
   retime();
   $("#titleInput").value = S.proj.title;
-  $("#fTheme").value = S.proj.theme;
   $("#fVoice").value = S.proj.voice;
   renderTimeline(); renderInspector(); updateUndoBtns();
   scheduleSave();
@@ -764,6 +925,46 @@ function applySnapshot(snap) {
 
 /* ------------------------------------------------------------ 交互绑定 */
 function bindUI() {
+  $("#nlForm").onsubmit = async (e) => {
+    e.preventDefault();
+    const v = $("#nlInput").value.trim();
+    if (!v || !S.slug) return;
+    $("#nlInput").value = "";
+    nlLogRow(v, "q");
+    try {
+      const r = await jpost("/api/generate", { req: v });
+      nlLogRow(`已开工：${r.title}（写脚本 → 配音 → 渲染）`, "a");
+      toast("生成已开工，进度见「指令记录」");
+      const tick = async () => {
+        try {
+          const j = await jget(`/api/job?id=${r.job}`);
+          const last = (j.log || []).slice(-1)[0];
+          if (last) nlLogRow(last, j.status === "done" ? "a" : "sys");
+          if (j.status === "done") {
+            toast("成片已生成，正在打开剪辑台");
+            location.hash = r.slug;
+            await loadProject(r.slug);
+            return;
+          }
+          if (j.status === "fail") { nlLogRow("生成失败", "err"); toast("生成失败", true); return; }
+          setTimeout(tick, 1500);
+        } catch (e2) { setTimeout(tick, 2000); }
+      };
+      tick();
+    } catch (err) {
+      nlLogRow(err.message, "err");
+      toast(err.message, true);
+    }
+  };
+  function nlLogRow(text, cls) {
+    const box = $("#nlLog");
+    if (!box) return;
+    const el = document.createElement("div");
+    el.className = `nlrow ${cls}`;
+    el.textContent = text;
+    box.appendChild(el);
+    box.scrollTop = box.scrollHeight;
+  }
   // 播放/暂停与跳转
   $("#btnPlay").onclick = togglePlay;
   $("#btnPrev").onclick = () => { pause(); seek(S.t - 1 / 30, { force: true, select: true }); };
@@ -772,7 +973,6 @@ function bindUI() {
   $("#btnEnd").onclick = () => { pause(); seek(S.proj.total - 0.1, { force: true, select: true }); };
   $("#btnUndo").onclick = undo;
   $("#btnRedo").onclick = redo;
-  $("#btnLib").onclick = () => { location.href = BASE + "/"; };
 
   // 标题
   $("#titleInput").oninput = (e) => { beginEdit(); S.proj.title = e.target.value; scheduleSave(); };
@@ -804,10 +1004,6 @@ function bindUI() {
       commit(() => { S.proj.shots[S.sel].narration = v; }, { undo: false });
     }, 400);
   };
-  $("#fTheme").onchange = (e) => {
-    commit(() => { S.proj.theme = e.target.value; });
-    requestFrame(true);
-  };
   $("#fTrans").onchange = (e) => {
     const type = e.target.value;
     const dur = parseFloat($("#fTransDur").value) || 0.24;
@@ -827,7 +1023,6 @@ function bindUI() {
   $("#zoom").oninput = (e) => { S.pxPerSec = +e.target.value; renderTimeline(); };
 
   bindTimeline();
-  bindPanels();
   bindExport();
   bindTour();
 }
@@ -924,181 +1119,6 @@ function bindTimeline() {
   }, { passive: false });
 }
 
-/* ------------------------------------------------------------ 左侧面板 */
-function bindPanels() {
-  $$(".rail button[data-panel]").forEach((b) => {
-    b.onclick = () => openPanel(b.dataset.panel, b);
-  });
-  $("#drawerClose").onclick = () => closePanel();
-}
-
-async function openPanel(name, btn) {
-  if (name === "deliver") { return openDeliver(false); }
-  if (S.panel === name && $("#drawer").classList.contains("on")) return closePanel();
-  S.panel = name;
-  $$(".rail button").forEach((b) => b.classList.toggle("on", b === btn));
-  $("#drawer").classList.add("on");
-  const T = $("#drawerTitle"), L = $("#drawerList");
-  T.textContent = { assets: "素材", voice: "配音", theme: "主题", checks: "检查", keys: "快捷键" }[name] || name;
-
-  if (name === "assets") {
-    L.innerHTML = S.proj.shots.map((sh, i) => `
-      <div class="asset" data-goto="${i}">
-        <img src="/api/frame?slug=${encodeURIComponent(S.slug)}&t=${sh.start + 0.4}" alt="">
-        <div><div class="t">${esc((sh.headline || sh.narration).slice(0, 22))}</div>
-        <div class="s">${String(i + 1).padStart(2, "0")} · ${KIND_NAME[sh.kind] || sh.kind} · ${sh.duration.toFixed(1)}s</div></div>
-      </div>`).join("");
-    L.querySelectorAll("[data-goto]").forEach((el) => {
-      el.onclick = () => {
-        const i = +el.dataset.goto;
-        S.sel = i; markSelection(); renderInspector();
-        seek(S.proj.shots[i].start + 0.15, { force: true });
-      };
-    });
-  } else if (name === "voice") {
-    // 选音色必须能先听：看文字描述选出来的音色，八成不是想要的那个
-    L.innerHTML = [
-      ["yunxi", "云希 · 男声", "沉稳、适合硬核科普"],
-      ["xiaoxiao", "晓晓 · 女声", "清晰、适合知识口播"],
-      ["yunjian", "云健 · 男声", "厚重、适合叙事"],
-    ].map(([k, n, d]) => `
-      <div class="asset voice ${S.proj.voice === k ? "on" : ""}" data-voice="${k}">
-        <button class="playbtn" data-play="${k}" title="试听">▶</button>
-        <div><div class="t">${n}${S.proj.voice === k ? " ✓" : ""}</div>
-          <div class="s">${d}</div></div>
-      </div>`).join("") +
-      `<div class="meta" style="padding:8px 10px">点 ▶ 试听；点卡片切换音色（导出时生效）。</div>`;
-
-    L.querySelectorAll("[data-play]").forEach((b) => {
-      b.onclick = (e) => {
-        e.stopPropagation();
-        playVoiceSample(b.dataset.play, b);
-      };
-    });
-    L.querySelectorAll("[data-voice]").forEach((el) => {
-      el.onclick = () => {
-        commit(() => { S.proj.voice = el.dataset.voice; });
-        $("#fVoice").value = S.proj.voice;
-        openPanel("voice", $('.rail button[data-panel="voice"]'));
-        toast("音色已切换：" + el.querySelector(".t").textContent.replace(" ✓", ""));
-      };
-    });
-  } else if (name === "theme") {
-    // 用**真实帧**做色板预览：纯色块看不出这套配色在真画面上好不好看
-    L.innerHTML = THEMES.map(([k, n]) => `
-      <div class="asset theme ${S.proj.theme === k ? "on" : ""}" data-theme="${k}">
-        <img src="/api/theme-preview?slug=${encodeURIComponent(S.slug)}&theme=${k}&v=${S.rev || 0}"
-             loading="lazy" alt="">
-        <div><div class="t">${n}${S.proj.theme === k ? " ✓" : ""}</div>
-          <div class="s">${k}${["porcelain", "rice-paper", "arctic"].includes(k) ? " · 浅色" : " · 深色"}</div></div>
-      </div>`).join("");
-    L.querySelectorAll("[data-theme]").forEach((el) => {
-      el.onclick = () => {
-        commit(() => { S.proj.theme = el.dataset.theme; });
-        $("#fTheme").value = S.proj.theme;
-        requestFrame(true);
-        toast("主题：" + el.querySelector(".t").textContent);
-      };
-    });
-  } else if (name === "keys") {
-    L.innerHTML = [
-      ["空格", "播放 / 暂停"], ["← →", "逐帧"], ["⇧← ⇧→", "跳 1 秒"],
-      ["Home / End", "首帧 / 末帧"], ["⌘Z", "撤销"], ["⇧⌘Z", "重做"],
-      ["⌘S", "立即保存"], ["⌘E", "导出"], ["滚轮", "横向滚动时间线"],
-      ["Ctrl+滚轮", "缩放时间线"], ["Esc", "逐层关闭（面板/弹窗/抽屉）"],
-    ].map(([k, d]) => `<div class="asset"><div style="width:44px;text-align:center;font:11px var(--mono);color:var(--ink1)">${k}</div>
-      <div><div class="t">${d}</div></div></div>`).join("");
-    L.insertAdjacentHTML("beforeend", `<button class="btn" id="btnTour" style="margin:12px 10px">再看一次引导</button>`);
-    const bt = $("#btnTour");
-    if (bt) bt.onclick = () => { closePanel(); showTour(); };
-  } else {
-    L.innerHTML = `<div class="meta" style="padding:8px">正在读取质检结果…</div>`;
-    const qa = await jget(`/api/stage-status?slug=${encodeURIComponent(S.slug)}`).catch(() => null);
-    renderChecks(L, qa);
-  }
-}
-
-/* 本地即时体检：不依赖跑 QA，改一个字就能重算。
-   跑一次 verify.sh 要十几秒，而"数字对不上/语速过快/标题太长"这类问题
-   当场就能看出来——不该等到导出之后。 */
-function localChecks() {
-  const out = [];
-  const shotOf = (i) => `镜头 ${String(i + 1).padStart(2, "0")}`;
-  S.proj.shots.forEach((sh, i) => {
-    const nums = (t) => (String(t).match(/\d+(?:\.\d+)?/g) || []);
-    const inDeck = nums(JSON.stringify(sh.deck || {}));
-    const miss = [...new Set(nums(sh.narration))].filter((n) => !inDeck.includes(n));
-    if (miss.length) {
-      out.push({ ok: false, name: `${shotOf(i)} 口播与画面数字不一致`, shot: i,
-                 detail: `口播有 ${miss.slice(0, 3).join("、")}，画面上没有` });
-    }
-    const chars = sh.narration.replace(/[\s，。！？、；：""'']/g, "").length;
-    const rate = chars / Math.max(0.5, sh.duration);
-    if (rate > 6.2) {
-      out.push({ ok: false, name: `${shotOf(i)} 语速偏快`, shot: i,
-                 detail: `${rate.toFixed(1)} 字/秒，建议删字或加到 ${(chars / 6).toFixed(1)}s` });
-    }
-    if (!String(sh.narration || "").trim()) {
-      out.push({ ok: false, name: `${shotOf(i)} 没有口播`, shot: i, detail: "这一镜会是静音" });
-    }
-  });
-  const n = (S.proj.title || "").trim().length;
-  if (n > 20) out.push({ ok: false, name: "标题超过 20 字", detail: `现在 ${n} 字，信息流会截断` });
-  const hook = S.proj.shots[0];
-  // 8s 是个宽松阈值：7 秒左右的钩子配动态画面完全能留人，
-  // 卡到 5s 会天天误报，用户就不看这一栏了。
-  if (hook && hook.duration > 8) {
-    out.push({ ok: false, name: "首镜偏长", shot: 0,
-               detail: `${hook.duration.toFixed(1)}s，前 3 秒要留住人，建议 ≤8s` });
-  }
-  return out;
-}
-
-function renderChecks(L, qa) {
-  const items = (qa && qa.items) || [];
-  const local = localChecks();
-  const localHtml = `
-    <div class="cksec">本地即时体检</div>
-    ${local.length
-      ? local.map((x) => `<div class="asset ckbad" ${x.shot != null ? `data-shot="${x.shot}"` : ""}>
-          <div style="width:22px;text-align:center;color:var(--bad)">✕</div>
-          <div><div class="t">${esc(x.name)}</div><div class="s">${esc(x.detail || "")}</div></div></div>`).join("")
-      : `<div class="asset"><div style="width:22px;text-align:center;color:var(--ok)">✓</div>
-         <div><div class="t">没有发现问题</div><div class="s">数字、语速、标题、首镜长度都正常</div></div></div>`}
-    <div class="cksec">流水线质检${items.length ? `（${items.filter((x) => x.ok).length}/${items.length} 通过）` : ""}</div>`;
-  const bindLocal = () => {
-    L.querySelectorAll("[data-shot]").forEach((el) => {
-      el.onclick = () => {
-        const i = +el.dataset.shot;
-        S.sel = i; markSelection(); renderInspector();
-        seek(S.proj.shots[i].start + 0.15, { force: true });
-      };
-    });
-  };
-  if (!items.length) {
-    L.innerHTML = localHtml + `<div class="meta" style="padding:10px;line-height:1.9">还没跑过流水线质检。<br>
-      点顶栏「质检」跑一次，会检查：清单完成度、图形事实链、文档完整度、发布可行性、
-      长短版一致、响度一致、配音情绪、封面可读性、前 3 秒留人、画面体检。</div>`;
-    bindLocal();
-    return;
-  }
-  L.innerHTML = localHtml + items.map((x) => `
-    <div class="asset"><div style="width:22px;text-align:center;color:${x.ok ? "var(--ok)" : "var(--bad)"}">
-      ${x.ok ? "✓" : "✕"}</div>
-      <div><div class="t">${esc(x.name)}</div>
-        <div class="s" title="${esc(x.detail || "")}">${esc((x.detail || "").slice(0, 90))}${
-          (x.detail || "").length > 90 ? "…" : ""}</div></div></div>`).join("");
-  bindLocal();
-}
-
-const THEME_SWATCH = {
-  porcelain: "#eaf1f5", "rice-paper": "#f2ece1", arctic: "#e8f0f7",
-  midnight: "#0e1220", graphite: "#15171a", jade: "#0f1d19",
-  "noir-gold": "#12100c", aubergine: "#1a1020",
-};
-const themeSwatch = (k) => `background:${THEME_SWATCH[k] || "#333"};color:${
-  ["porcelain", "rice-paper", "arctic"].includes(k) ? "#1b1b1b" : "#fff"};font:11px var(--sans)`;
-
 /* 试听：优先命中服务端缓存的样本；没有样本就如实说，不放静音糊弄。 */
 let _voiceAudio = null;
 async function playVoiceSample(key, btn) {
@@ -1122,12 +1142,6 @@ async function playVoiceSample(key, btn) {
     toast("试听失败");
     btn.textContent = old;
   }
-}
-
-function closePanel() {
-  $("#drawer").classList.remove("on");
-  $$(".rail button").forEach((b) => b.classList.remove("on"));
-  S.panel = null;
 }
 
 /* ------------------------------------------------------------ 交付
@@ -1221,33 +1235,6 @@ async function openDeliver(auto = false) {
   $("#deliverScrim").classList.add("on");
 }
 
-/* ------------------------------------------------------------ 质检 */
-async function runQA() {
-  $("#qaBox").innerHTML = `<span class="pill">质检中…</span>`;
-  toast("质检开始（约 15 秒）");
-  const r = await jpost("/api/stage", { slug: S.slug, stage: "qa" });
-  pollJob(r.job, (line) => {
-    $("#qaBox").innerHTML = `<span class="pill">质检中…</span><div class="log">${esc(line)}</div>`;
-  }, async () => {
-    await refreshQA();
-    toast("质检完成");
-  });
-}
-
-async function refreshQA() {
-  const qa = await jget(`/api/stage-status?slug=${encodeURIComponent(S.slug)}`).catch(() => null);
-  const items = (qa && qa.items) || [];
-  if (!items.length) {
-    $("#qaBox").innerHTML = `<span class="pill">未跑</span>`;
-    return;
-  }
-  const bad = items.filter((x) => !x.ok).length;
-  $("#qaBox").innerHTML = bad
-    ? `<span class="pill bad">${items.length - bad}/${items.length} 通过</span>
-       <div class="meta" style="margin-top:8px">${items.filter((x) => !x.ok).map((x) => "· " + esc(x.name)).join("<br>")}</div>`
-    : `<span class="pill ok">全部通过</span>`;
-}
-
 /* ------------------------------------------------------------ 导出 */
 function bindExport() {
   const dup = $("#btnDup"), del = $("#btnDel");
@@ -1258,7 +1245,6 @@ function bindExport() {
   const inspBtn = $("#btnInsp");
   if (inspBtn) inspBtn.onclick = () => document.body.classList.toggle("insp-open");
 
-  $("#btnQA").onclick = runQA;
   $("#exportClose").onclick = $("#exCancel").onclick = () => $("#exportScrim").classList.remove("on");
   $("#dlClose").onclick = () => $("#deliverScrim").classList.remove("on");
   $("#exPreset").onchange = updateExMeta;
@@ -1267,9 +1253,14 @@ function bindExport() {
 
 function updateExMeta() {
   const p = $("#exPreset").value;
+  const size = (S.proj && S.proj.size) || [1080, 1920];
+  const landscape = size[0] > size[1];
+  const resMap = { "2k": landscape ? "2560×1440" : "1440×2560",
+                   "4k": landscape ? "3840×2160" : "2160×3840" };
+  const target = resMap[p] || `${size[0]}×${size[1]}`;
   const est = p === "xhs" ? S.proj.total * 1.1 : S.proj.total * 0.5;
-  $("#exMeta").innerHTML = `预计 ${est.toFixed(0)}s · 音轨 edge-tts · 编码 h264 + aac<br>
-    <span style="color:var(--ink3)">渲染是逐帧程序化绘制，不含任何素材版权风险</span>`;
+  $("#exMeta").innerHTML = `预计 ${est.toFixed(0)}s · 输出 ${target} · 音轨 edge-tts · h264 + aac<br>
+    <span style="color:var(--ink3)">含 fx 动效的镜头导出前要先跑 headless Chrome 截帧（有缓存则秒过）；2K/4K 高清档 CRF 18</span>`;
 }
 
 let exTimer = null;
@@ -1365,17 +1356,19 @@ async function openPalette() {
   const list = await jget("/api/projects").catch(() => ({ projects: [] }));
   const acts = [
     { label: "导出成片", hint: "⌘E", run: () => $("#btnExport").click() },
-    { label: "跑质检", hint: "", run: () => runQA() },
+    { label: "查看交付", hint: "成片/封面/标题", run: () => openDeliver(false) },
+    { label: "批量工作台", hint: "", run: () => { location.href = "/batch/"; } },
     { label: "查看交付面板", hint: "", run: () => openDeliver(false) },
-    { label: "新建项目", hint: "", run: () => { location.href = BASE + "/"; } },
-    { label: "回到片库", hint: "Esc", run: () => { location.href = BASE + "/"; } },
+    { label: "新建项目", hint: "", run: () => { location.href = "/app/"; } },
+
     { label: "立即保存", hint: "⌘S", run: () => doSave() },
-    { label: "切换主题：瓷白", run: () => setTheme("porcelain") },
-    { label: "切换主题：午夜", run: () => setTheme("midnight") },
-    { label: "切换主题：宣纸", run: () => setTheme("rice-paper") },
+
   ];
   const projs = (list.projects || []).slice(0, 40).map((p) => ({
     label: p.title, kind: p.slug, hint: p.duration + "s",
+    // 跳转目标写裸字面量 "/app/#slug"：DSH 代理统一改写加挂载前缀，
+    // 直连时路径本来就对。此前从 pathname 推前缀再拼改写过的字面量，
+    // 会拼出 /shortvideo/shortvideo/… 双重前缀 → 404。
     run: () => { location.href = "/app/#" + encodeURIComponent(p.slug); },
   }));
   PAL.items = [...acts.map((a) => ({ ...a, kind: "命令" })),
@@ -1385,11 +1378,7 @@ async function openPalette() {
   $("#palInput").focus();
 }
 
-function setTheme(t) {
-  commit(() => { S.proj.theme = t; });
-  $("#fTheme").value = t;
-  requestFrame(true);
-}
+
 
 function renderPalette(q) {
   const kw = q.trim().toLowerCase();
@@ -1425,9 +1414,97 @@ function bindPalette() {
   $("#palInput").onkeydown = (e) => {
     if (e.key === "ArrowDown") { e.preventDefault(); PAL.idx = Math.min(PAL.idx + 1, (PAL.shown || []).length - 1); renderPalette($("#palInput").value); }
     else if (e.key === "ArrowUp") { e.preventDefault(); PAL.idx = Math.max(0, PAL.idx - 1); renderPalette($("#palInput").value); }
-    else if (e.key === "Enter") { e.preventDefault(); runPalette(PAL.idx); }
+    else if (e.key === "Enter") { e.preventDefault(); if (tryNL(e.target.value)) { closePalette(); return; } runPalette(PAL.idx); }
     else if (e.key === "Escape") { closePalette(); }
   };
+}
+
+
+/* ------------------------------------------------------------ 自然语言
+   ⌘K 里可以直接说话。刻意只认写得出来的句式（和视频工作台的
+   media_nl.py 同一个哲学）：认不出就老老实实落回关键词搜索，
+   不猜动作。 */
+const _CN_NUM = { 零: 0, 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5,
+  六: 6, 七: 7, 八: 8, 九: 9 };
+function _nlNum(s) {
+  if (/^[0-9.]+$/.test(s)) return parseFloat(s);
+  if (/^[零一二两三四五六七八九十]+$/.test(s)) {
+    if (s.includes("十")) {
+      const [h, t] = s.split("十");
+      return (h ? _CN_NUM[h] : 1) * 10 + (t ? _CN_NUM[t] : 0);
+    }
+    return _CN_NUM[s] || 0;
+  }
+  return NaN;
+}
+const _NL_TRANS = { 淡入淡出: "fade", 淡化: "fade", 滑动: "slide", 横向滑动: "slide",
+  上滑: "slide_up", 向上滑动: "slide_up", 擦除: "wipe", 不用: "", 无: "", 关闭: "" };
+
+function tryNL(raw) {
+  const t = raw.trim();
+  if (!t || t.length < 2) return false;
+
+  if (/帮助|你能做什么|怎么用/.test(t)) {
+    toast("试试：「时长改成3秒」「主题换成午夜」「转场设为淡入淡出」「删掉这个镜头」"
+      + "「复制镜头」「跳到10秒」「导出」「质检」——其他词照旧走搜索。");
+    return true;
+  }
+  // 时长：把第2镜时长改成3秒 / 时长改成3秒 / 这镜2秒
+  let m = /^(?:把)?(?:第([0-9一二两三四五六七八九十]+)[镜个段])?(?:的)?时长(?:改成|改为|设为|调到|到)?\s*([0-9.]+)\s*秒?$/.exec(t);
+  if (m) {
+    let i = S.sel;
+    if (m[1]) {
+      const n = _nlNum(m[1]);
+      if (!(n >= 1 && n <= S.proj.shots.length)) { toast(`没有第 ${m[1]} 镜（共 ${S.proj.shots.length} 镜）`, true); return true; }
+      i = n - 1;
+    }
+    const dur = parseFloat(m[2]);
+    if (!(dur >= 2 && dur <= 30)) { toast("时长要在 2–30 秒之间", true); return true; }
+    commit(() => { S.proj.shots[i].duration = +dur.toFixed(2); retime(); });
+    seek(S.proj.shots[i].start + 0.2, { force: true, select: true });
+    toast(`第 ${i + 1} 镜时长 → ${dur} 秒`);
+    return true;
+  }
+  // 主题
+  // 转场
+  m = /^(?:把)?转场(?:设为|改成|换成|调到)?\s*([\u4e00-\u9fa5]+)/.exec(t);
+  if (m) {
+    const type = _NL_TRANS[m[1]];
+    if (type === undefined) { toast("转场可选：淡入淡出 / 滑动 / 上滑 / 擦除 / 不用", true); return true; }
+    commit(() => { S.proj.transition = { ...(S.proj.transition || {}), type, dur: (S.proj.transition || {}).dur || 0.24 }; });
+    renderTransition();
+    toast(type ? `转场 → ${m[1]}` : "转场已关");
+    return true;
+  }
+  // 删 / 复制镜头
+  m = /^(?:把)?(?:删掉|删除|移除)(?:第([0-9一二两三四五六七八九十]+)[镜个段]|(?:这个|当前|选中|该)?)镜头?$/.exec(t);
+  if (m) {
+    if (m[1]) {
+      const n = _nlNum(m[1]);
+      if (!(n >= 1 && n <= S.proj.shots.length)) { toast(`没有第 ${m[1]} 镜`, true); return true; }
+      S.sel = n - 1;
+    }
+    deleteShot();
+    return true;
+  }
+  m = /^(?:把)?(?:复制|再复制)(?:第([0-9一二两三四五六七八九十]+)[镜个段]|(?:这个|当前|选中)?)镜头?$/.exec(t);
+  if (m) {
+    if (m[1]) {
+      const n = _nlNum(m[1]);
+      if (!(n >= 1 && n <= S.proj.shots.length)) { toast(`没有第 ${m[1]} 镜`, true); return true; }
+      S.sel = n - 1;
+    }
+    duplicateShot();
+    return true;
+  }
+  // 走带
+  m = /^(?:跳到|跳转|快进到|定位到)\s*([0-9.]+)\s*秒?$/.exec(t);
+  if (m) { pause(); seek(parseFloat(m[1]), { force: true, select: true }); toast(`已跳到 ${m[1]} 秒`); return true; }
+  if (/^回到开头$|^回到开始$|^跳到开头$/.test(t)) { pause(); seek(0, { force: true, select: true }); return true; }
+  if (/^播放$|^继续播放$/.test(t)) { togglePlay(); return true; }
+  if (/^暂停$|^停止播放$/.test(t)) { pause(); return true; }
+  if (/^导出$|^导出成片$|^开始导出$/.test(t)) { $("#btnExport").click(); return true; }
+  return false;
 }
 
 /* ------------------------------------------------------------ 快捷键 */
@@ -1467,7 +1544,6 @@ function escClose() {
   const modal = ["#exportScrim", "#deliverScrim", "#newScrim"]
     .map((s) => $(s)).find((el) => el && el.classList.contains("on"));
   if (modal) return modal.classList.remove("on");
-  if ($("#drawer").classList.contains("on")) return closePanel();
   if (document.body.classList.contains("insp-open")) {
     return document.body.classList.remove("insp-open");
   }
@@ -1512,15 +1588,9 @@ function showTour() {
   }
 }
 
-/** 挂载点。嵌进 DSH 侧边栏时整站在 /shortvideo 前缀下，
-    指向站根的跳转必须带上它，否则一跳就出了工作台。 */
-const BASE = (typeof window !== "undefined" && window.__SV_BASE__) ||
-  (() => {
-    // 也可以在反代下推断：/shortvideo/app/ → 前缀 /shortvideo。
-    // 这样嵌进 DSH 侧边栏时"回片库"不会跳出工作台、跑到宿主首页去。
-    const matched = /^(.*)\/app\//.exec(location.pathname);
-    return matched ? matched[1] : "";
-  })();
+/* 挂载约定：所有 URL 用裸字面量（"/api/…" "/app/…" "/files/…" "/batch"），
+   DSH 代理统一改写加前缀，直连时不改写、路径本来就对。
+   不要从 location.pathname 推前缀再拼接——代理改写后必然双重前缀 → 404。 */
 
 /* ------------------------------------------------------------ 小工具 */
 function esc(s) {

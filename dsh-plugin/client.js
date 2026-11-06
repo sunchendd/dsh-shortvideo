@@ -1,14 +1,19 @@
 /**
- * Browser half of the shortvideo bundle: one sidebar entry and the workbench
- * page it opens.
+ * Browser half of the shortvideo bundle: ONE sidebar entry over one backend.
  *
- * The page is a thin shell. The editor itself is the zero-build app served by
- * `ui/preview.py`, reached through the Host's `/shortvideo` proxy, so it stays
- * on the same origin as the Harness window — no extra port to remember, and it
+ *   视频工作台  → /videowork/        （上传实拍视频，时间线剪辑/拼接/导出；
+ *                                      页内三个标签：生成素材 / 素材库 / 剪辑）
+ *
+ * 帧级剪辑台（/shortvideo → /app/…）仍在同一条后端上，但侧边栏不再有独立入口，
+ * 工作台页面里也没有任何跳过去的链接——要直达只能手输 URL。
+ *
+ * The pages are thin shells. Both workbenches are the zero-build app served by
+ * `ui/preview.py`, reached through the Host's prefix proxies, so they stay on
+ * the same origin as the Harness window — no extra port to remember, and it
  * keeps working when the Harness is opened through a tunnel or another host.
  *
- * The Host guarantees the editor process is running before proxying, so this
- * page only needs to know: is it up, and what should the frame point at.
+ * The Host guarantees the editor process is running before proxying, so these
+ * pages only need to know: is it up, and what should the frame point at.
  */
 window.__ModuleLoader__.load({
   id: '@local/dsh-shortvideo',
@@ -17,35 +22,28 @@ window.__ModuleLoader__.load({
     const h = React.createElement;
     const { useCallback, useEffect, useRef, useState } = React;
 
-    /** Locale namespace owned by this plugin. */
-    const NS = 'shortvideo';
-    /** Shared by the sidebar entry and the page it opens. */
-    const PANEL_ID = 'shortvideo';
-    /** Mounted editor (same origin, no port). */
-    const MOUNT = '/shortvideo';
-    /** Host action route. */
+    /** Sidebar panel id + mount. One entry, one namespace. */
+    const MEDIA = { ns: 'videowork', id: 'videowork', mount: '/videowork', page: '/', order: 22 };
+    /** Host action route (service management). */
     const ROUTE = '/api/shortvideo';
 
     const zh = {
-      panel: '短视频',
-      starting: '正在打开工作台…',
-      failed: '工作台没打开',
-      retry: '重试',
+      media: { panel: '视频工作台', starting: '正在打开工作台…', failed: '工作台没打开', retry: '重试' },
     };
-
     const en = {
-      panel: 'Shorts',
-      starting: 'Opening the workbench…',
-      failed: 'The workbench did not open',
-      retry: 'Retry',
+      media: { panel: 'Video Workbench', starting: 'Opening the workbench…', failed: 'The workbench did not open', retry: 'Retry' },
     };
 
     const CSS = `
-      /* 只做一件事：把工作台铺满侧边栏页面。
-         不提供"新窗口打开/复制链接"之类的出口——用户要的是在 Harness 里看，
-         不是被丢到另一个地址上。 */
+      /* main 插槽契约（reports/04-panel-nav.md）：页面渲染在 shell 中央面板的普通流式
+         容器里，容器自带确定高度——页面用 height:100% 贴合它、内部自己滚动。
+         绝不能用「绝对定位 + inset:0」铺满：插槽包装层不是定位上下文，绝对定位会锚到
+         更上层的定位祖先铺满整窗，把 shell 侧边栏/导航全部盖住 = 用户报的「无法返回」。
+         对照实现：dsh-context 的 .lc-root（height:100% + overflow-y:auto）。
+         不提供"新窗口打开/复制链接"之类的出口——用户要的是在 Harness 里看。 */
       .dshShorts {
-        position: absolute; inset: 0; display: flex; min-height: 0;
+        height: 100%; box-sizing: border-box; display: flex; min-height: 0; min-width: 0;
+        overflow: hidden;
         background: var(--dsw-alias-bg-base, #0b0d10);
       }
       .dshShortsFrame { flex: 1; min-width: 0; min-height: 0; border: 0; background: #0b0d10; }
@@ -67,22 +65,28 @@ window.__ModuleLoader__.load({
       .dshShortsBtn:hover { color: var(--dsw-alias-text-l1, #fff); border-color: var(--dsw-alias-border-l3, #3a4150); }
     `;
 
-    function PanelIcon(props) {
+    /** 视频工作台图标：胶片帧。 */
+    function MediaIcon(props) {
       const size = props?.size ?? 20;
       return h('svg', {
         viewBox: '0 0 24 24', width: size, height: size, 'aria-hidden': true,
         style: { display: 'block', color: props?.active === true ? 'var(--dsw-alias-brand-primary)' : 'currentColor' },
       },
       h('rect', { x: 3.2, y: 5.2, width: 17.6, height: 13.6, rx: 2.6, fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, opacity: 0.7 }),
-      h('path', { d: 'M10.4 9.6 L14.9 12 L10.4 14.4 Z', fill: 'currentColor', opacity: 0.9 }),
-      h('path', { d: 'M3.2 17.2 H20.8', stroke: 'currentColor', strokeWidth: 1.5, opacity: 0.45 }));
+      h('rect', { x: 6.2, y: 8.2, width: 4.4, height: 2.6, rx: 0.6, fill: 'currentColor', opacity: 0.55 }),
+      h('rect', { x: 13.4, y: 8.2, width: 4.4, height: 2.6, rx: 0.6, fill: 'currentColor', opacity: 0.55 }),
+      h('rect', { x: 6.2, y: 12.6, width: 4.4, height: 2.6, rx: 0.6, fill: 'currentColor', opacity: 0.35 }),
+      h('rect', { x: 13.4, y: 12.6, width: 4.4, height: 2.6, rx: 0.6, fill: 'currentColor', opacity: 0.55 }));
     }
 
-    return {
-      inject: ['slots', 'locale'],
-      apply(ctx) {
-        ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'shortvideo: dictionaries');
-        const t = ctx.locale.bind(NS);
+    /** One workbench page = status shell + iframe of the mounted app. */
+    function makePage(def) {
+      return function () {
+        /** '' | 'starting' | 'running' | 'failed' */
+        const [phase, setPhase] = useState('');
+        const [detail, setDetail] = useState('');
+        const [nonce, setNonce] = useState(0);
+        const mounted = useRef(true);
 
         async function call(action) {
           const response = await fetch(ROUTE, {
@@ -95,67 +99,75 @@ window.__ModuleLoader__.load({
           return data;
         }
 
-        function ShortsPage() {
-          /** '' | 'starting' | 'running' | 'failed' */
-          const [phase, setPhase] = useState('');
-          const [detail, setDetail] = useState('');
-          const [nonce, setNonce] = useState(0);
-          const mounted = useRef(true);
+        const boot = useCallback(async () => {
+          setPhase('starting');
+          setDetail('');
+          try {
+            const state = await call('start');
+            if (!mounted.current) return;
+            if (state.running !== true) throw new Error(state.error ?? '服务没有启动');
+            setNonce((value) => value + 1);
+            setPhase('running');
+          } catch (error) {
+            if (!mounted.current) return;
+            setPhase('failed');
+            setDetail(String(error?.message ?? error));
+          }
+        }, []);
 
-          const boot = useCallback(async () => {
-            setPhase('starting');
-            setDetail('');
-            try {
-              const state = await call('start');
-              if (!mounted.current) return;
-              if (state.running !== true) throw new Error(state.error ?? '服务没有启动');
-              setNonce((value) => value + 1);
-              setPhase('running');
-            } catch (error) {
-              if (!mounted.current) return;
-              setPhase('failed');
-              setDetail(String(error?.message ?? error));
-            }
-          }, []);
+        useEffect(() => {
+          mounted.current = true;
+          boot();
+          return () => { mounted.current = false; };
+        }, [boot]);
 
-          useEffect(() => {
-            mounted.current = true;
-            boot();
-            return () => { mounted.current = false; };
-          }, [boot]);
+        return h('div', { className: 'dshShorts' },
+          h('style', null, CSS),
+          phase === 'running'
+            ? h('iframe', {
+              className: 'dshShortsFrame',
+              key: nonce,
+              src: def.mount + def.page,
+              title: def.label,
+              // allow-same-origin 是必须的（工作台要读写自己的 /api）；
+              // 不放 allow-popups / allow-top-navigation —— 里面任何跳转都不能把
+              // Harness 窗口带到别的地址去。
+              sandbox: 'allow-scripts allow-same-origin allow-forms allow-modals allow-downloads',
+            })
+            : h('div', { className: 'dshShortsEmpty' },
+              h('div', { className: 'dshShortsEmptyTitle' }, phase === 'failed' ? def.failed : def.starting),
+              detail === '' ? null : h('div', { className: 'dshShortsEmptyBody' }, detail),
+              h('button', { className: 'dshShortsBtn', onClick: boot }, def.retry)));
+      };
+    }
 
-          return h('div', { className: 'dshShorts' },
-            h('style', null, CSS),
-            phase === 'running'
-              ? h('iframe', {
-                className: 'dshShortsFrame',
-                key: nonce,
-                src: `${MOUNT}/app/`,
-                title: t('panel'),
-                // allow-same-origin 是必须的（工作台要读写自己的 /api）；
-                // 不放 allow-popups / allow-top-navigation —— 里面任何跳转都不能把
-                // Harness 窗口带到别的地址去。
-                sandbox: 'allow-scripts allow-same-origin allow-forms allow-modals allow-downloads',
-              })
-              : h('div', { className: 'dshShortsEmpty' },
-                h('div', { className: 'dshShortsEmptyTitle' }, phase === 'failed' ? t('failed') : t('starting')),
-                detail === '' ? null : h('div', { className: 'dshShortsEmptyBody' }, detail),
-                h('button', { className: 'dshShortsBtn', onClick: boot }, t('retry'))));
+    return {
+      inject: ['slots', 'locale'],
+      apply(ctx) {
+        // 面板字典：面板标题 + 服务启停文案共用一套措辞
+        ctx.effect(() => ctx.locale.register('videowork', { zh: zh.media, en: en.media }), 'videowork: dictionaries');
+
+        const defs = [
+          { ...MEDIA, label: zh.media.panel, failed: zh.media.failed,
+            starting: zh.media.starting, retry: zh.media.retry, icon: MediaIcon },
+        ];
+
+        for (const def of defs) {
+          const Page = makePage(def);
+          const icon = def.icon;
+          ctx.effect(() => ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
+            name: 'sidebar.panellist',
+            id: def.id,
+            order: def.order,
+            label: () => def.label,
+            locale: def.ns,
+          }, icon)), `shortvideo: panel ${def.id}`);
+          ctx.effect(() => ctx.slots.inject('main', () => ctx.slots.register({
+            name: 'main',
+            key: def.id,
+            locale: def.ns,
+          }, Page)), `shortvideo: main ${def.id}`);
         }
-
-        ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
-          name: 'sidebar.panellist',
-          id: PANEL_ID,
-          order: 21,
-          label: () => t('panel'),
-          locale: NS,
-        }, PanelIcon));
-
-        ctx.slots.inject('main', () => ctx.slots.register({
-          name: 'main',
-          key: PANEL_ID,
-          locale: NS,
-        }, ShortsPage));
       },
     };
   },

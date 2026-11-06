@@ -16,15 +16,17 @@ set -euo pipefail
 SELF="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="${SV_ROOT:-$SELF}"
 # 解释器：SV_PY > 仓库 .venv > 相邻的 shortvideo-lab/.venv（本机开发布局）> python3。
-# 关键不是"哪个存在"，而是"哪个装了 Pillow"——之前只看路径存在，
+# 关键不是"哪个存在"，而是"哪个装了依赖"——之前只看路径存在，
 # 结果落到系统 python3，跑 sv export 直接报缺依赖，而 .venv 明明就在隔壁。
+# 探针语义：能 import PIL 且（有 imageio_ffmpeg 或 系统 ffmpeg 在 PATH）——
+# macOS 上系统 python3 + brew ffmpeg 也算可用（ffmpeg 取用有两级回退）。
 pick_py() {
   local c
   for c in "${SV_PY:-}" "$ROOT/.venv/bin/python" "$ROOT/../shortvideo-lab/.venv/bin/python" \
            "$HOME/shortvideo-lab/.venv/bin/python" python3; do
     [ -n "$c" ] || continue
     command -v "$c" >/dev/null 2>&1 || [ -x "$c" ] || continue
-    if "$c" -c "import PIL, imageio_ffmpeg" >/dev/null 2>&1; then echo "$c"; return 0; fi
+    if "$c" -c 'import PIL, shutil, importlib.util, sys; sys.exit(0 if importlib.util.find_spec("imageio_ffmpeg") or shutil.which("ffmpeg") else 1)' >/dev/null 2>&1; then echo "$c"; return 0; fi
   done
   echo "python3"
 }

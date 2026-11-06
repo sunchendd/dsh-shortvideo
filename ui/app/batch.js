@@ -10,6 +10,12 @@ const STAGES = [
 ];
 let DATA = { projects: [] };
 
+/* 挂载约定：所有 URL 用裸字面量（"/api/…" "/app/…"），
+   DSH 代理统一改写加前缀，直连时不改写、路径本来就对。
+   不要从 location.pathname 推前缀再拼接——代理改写后必然双重前缀 → 404。 */
+const libLink = document.querySelector("#btnLib");
+if (libLink) libLink.setAttribute("href", "/app/");
+
 async function load() {
   DATA = await (await fetch("/api/projects")).json();
   $("#btHead").innerHTML = `<span>项目</span>` +

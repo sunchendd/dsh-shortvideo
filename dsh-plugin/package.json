@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "短视频工作台：在 Harness 侧边栏里直接打开 dsh-shortvideo 的片库与剪辑台（同源反代，不用记端口）。",
+  "description": "视频工作台：实拍素材上传 / 素材池 / 剪辑 / ffmpeg 导出（Harness 侧边栏，同源反代）。",
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",
@@ -19,7 +19,9 @@
     "README.md"
   ],
   "dsh": {
-    "bundle": { "patch": "./cordis.patch.yml" },
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
     "client": {
       "platform": "web",
       "immediately": true,

@@ -29,7 +29,11 @@ const URL_ = args.url;
 const PORT = +(args.port || 9333);
 const W = +(args.w || 1600), H = +(args.h || 1000);
 const CHROME = process.env.CHROME ||
-  "/root/.cache/ms-playwright/chromium-1208/chrome-linux64/chrome";
+  (fs.existsSync("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
+    ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+    : fs.existsSync("/Applications/Chromium.app/Contents/MacOS/Chromium")
+      ? "/Applications/Chromium.app/Contents/MacOS/Chromium"
+      : "/root/.cache/ms-playwright/chromium-1208/chrome-linux64/chrome");
 
 const get = (path, method = "GET") => new Promise((res, rej) => {
   const req = http.request({ host: "127.0.0.1", port: PORT, path, method }, (r) => {

@@ -1,0 +1,13 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+html,body{margin:0;overflow:hidden}
+#stage{width:100vw;height:100vh;background:#F7F8FA;display:grid;place-content:center;
+font-family:"Helvetica Neue","PingFang SC",sans-serif}
+#k{font-size:12vh;font-weight:900;color:#15171C;opacity:0}
+#s{font-size:4vh;color:#30A2FF;opacity:0}
+</style></head><body><div id="stage"><div id="k">MOCK</div><div id="s">mock shot</div></div>
+<script>
+window.__fx = { duration: 4.4, seek(t) {
+  document.getElementById("k").style.opacity = Math.min(1, t / 0.8);
+  document.getElementById("s").style.opacity = Math.min(1, Math.max(0, (t - 0.6) / 0.8));
+}};
+</script></body></html>

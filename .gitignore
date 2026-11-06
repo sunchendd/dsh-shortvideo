@@ -32,3 +32,6 @@ examples/rhythm.png
 examples/out/.voice-samples/
 examples/out/.theme-previews/
 examples/.theme-previews/
+
+# 视频工作台的本地素材与导出（不该进 git）
+media/

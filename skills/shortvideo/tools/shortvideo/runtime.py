@@ -4,7 +4,8 @@
   - 题材包只写 build(ctx) 返回 {镜头id: scene(img, t, dur, ctx)}
   - 绘图基元全部收进 SceneAPI，题材包不直接碰 Pillow 底层
   - 数学内核由题材包自己提供（先算对，再画对）
-  - WSL/Linux 环境自适应：字体探测、ffmpeg 由 imageio-ffmpeg 提供
+  - macOS / WSL / Linux 环境自适应：字体探测（macOS 系统字体 + brew Noto + Linux 候选）、
+    ffmpeg 由 imageio-ffmpeg 或系统 ffmpeg 提供（tts.ffmpeg_exe 两级回退）
 """
 import hashlib
 import math
@@ -77,6 +78,16 @@ LEADING = {"display": 1.10, "title": 1.14, "body": 1.45, "caption": 1.30}
 SPACE = {"xs": 8, "sm": 16, "md": 24, "lg": 40, "xl": 64, "xxl": 96}
 GUTTER = 72                 # 画布安全边距（平台 UI 裁切线之外）
 
+
+def type_scale():
+    """排版基准折算系数：竖屏按 1080 宽，横屏按 1080 高。
+
+    横屏（如 1920×1080）若继续按宽折算，字幕会到 89px——直接压过底边裁字
+    （tech-news 首渲实测）。横屏字号跟视线高度走：H/1080。
+    竖屏恒等于 1.0，所有用它的坐标与旧版逐像素一致。
+    """
+    return H / 1080.0 if W > H else W / 1080.0
+
 # ---- 语义别名（历史名保留，别处不许再写死颜色）
 BG_TOP = INK["850"]
 BG_BOT = INK["950"]
@@ -124,9 +135,10 @@ def set_theme(name):
     _CURRENT_THEME = key
     # 背景是带缓存的（大图，几十毫秒一张）：换主题必须清掉，
     # 否则颜色全换了、底色还是上一套 —— 表现为"切主题没反应"。
-    global _bg_cache, _bg_rgba_cache
+    global _bg_cache, _bg_rgba_cache, _bg_img_cache
     _bg_cache = None
     _bg_rgba_cache = None
+    _bg_img_cache.clear()
     LIGHT = bool(t["light"])
     global CAPTION_BG, CAPTION_BG_A
     CAPTION_BG = (255, 255, 255) if LIGHT else (8, 12, 24)
@@ -154,8 +166,21 @@ def set_theme(name):
     return key
 
 
-# Linux 下按优先级探测 CJK 字体
+# CJK 字体候选（按优先级）。第一项永远是 SV_FONT 显式指定（跨平台覆盖入口）。
+# macOS 候选为本机实测存在的路径；Linux 候选保留以兼容原部署；brew Noto 可选。
 _FONT_CANDIDATES = [
+    os.environ.get("SV_FONT", ""),
+    # —— macOS 系统自带（本机实测存在）——
+    "/System/Library/Fonts/STHeiti Light.ttc",
+    "/System/Library/Fonts/STHeiti Medium.ttc",
+    "/System/Library/Fonts/Hiragino Sans GB.ttc",
+    "/System/Library/Fonts/Supplemental/Songti.ttc",
+    "/System/Library/Fonts/Supplemental/Arial Unicode.ttf",
+    # —— Homebrew Noto（brew install font-noto-cjk 后命中）——
+    "/opt/homebrew/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
+    "/opt/homebrew/share/fonts/noto-cjk/NotoSerifCJK-Regular.ttc",
+    "/usr/local/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",  # Intel mac brew
+    # —— 原有 Linux 候选保持不动（跨机兼容）——
     "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
     "/usr/share/fonts/opentype/noto/NotoSansCJKsc-Regular.otf",
     "/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc",
@@ -170,12 +195,15 @@ _cache = {}
 
 
 def _pick(candidates):
-    for p in candidates:
-        if os.path.exists(p):
-            return p
+    found = [p for p in candidates if p and os.path.exists(p)]
+    if found:
+        return found[0]
     raise SystemExit(
-        "[x] 未找到可用字体。请安装：apt-get install -y fonts-wqy-zenhei "
-        "（或 fonts-noto-cjk），或把字体路径加进 runtime._FONT_CANDIDATES"
+        "[x] 未找到可用字体。请任选其一：\n"
+        "    macOS: 系统自带中文字体应可直接命中；也可 brew install font-noto-cjk，\n"
+        "           或用环境变量显式指定：SV_FONT=\"/System/Library/Fonts/Hiragino Sans GB.ttc\"\n"
+        "    Linux: apt-get install -y fonts-wqy-zenhei（或 fonts-noto-cjk）\n"
+        "    或把字体路径加进 runtime._FONT_CANDIDATES"
     )
 
 
@@ -306,18 +334,45 @@ def _solid_rgba(color, side):
     return sprite
 
 
+# 生成背景资产目录：assets/bg/<主题>.jpg，由大模型生成（见 assets/bg/README.md）。
+# 预置的"渐变+点阵"背景已按需求移除——资产缺失时回退纯色底，不再有程序化花纹。
+_BG_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                       "assets", "bg")
+_bg_img_cache = {}
+
+
+def background_image(w, h):
+    """当前主题的大模型生成背景，cover-fit 裁到 (w, h)；没有资产返回 None。
+
+    资产在入库前已经过可读性处理（向主题底色压色 + 轻微模糊），这里只做
+    裁剪与缓存，不再逐帧加工。"""
+    key = (_CURRENT_THEME, int(w), int(h))
+    if key in _bg_img_cache:
+        return _bg_img_cache[key].copy()
+    fp = os.path.join(_BG_DIR, f"{_CURRENT_THEME}.jpg")
+    if not os.path.isfile(fp):
+        return None
+    img = Image.open(fp).convert("RGB")
+    sw, sh = img.size
+    scale = max(w / sw, h / sh)
+    nw, nh = max(w, int(sw * scale + 0.5)), max(h, int(sh * scale + 0.5))
+    img = img.resize((nw, nh), Image.LANCZOS)
+    x, y = (nw - w) // 2, (nh - h) // 2
+    img = img.crop((x, y, x + w, y + h))
+    _bg_img_cache[key] = img
+    return img.copy()
+
+
 def background():
     global _bg_cache
     if _bg_cache is not None:
         return _bg_cache.copy()
-    grad = Image.linear_gradient("L").resize((W, H))
-    top = Image.new("RGB", (W, H), BG_TOP)
-    bot = Image.new("RGB", (W, H), BG_BOT)
-    bg = Image.composite(bot, top, grad)
-    d = ImageDraw.Draw(bg)
-    for y in range(0, H, 60):
-        for x in range(0, W, 60):
-            d.point((x, y), fill=(26, 34, 54))
+    gen = background_image(W, H)
+    if gen is not None:
+        bg = gen
+    else:
+        # 没有生成资产：纯色底兜底（主题 INK.950）。不再有预置花纹。
+        bg = Image.new("RGB", (W, H), BG_BOT)
     _bg_cache = bg
     return bg.copy()
 

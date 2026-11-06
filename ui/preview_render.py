@@ -100,9 +100,11 @@ class Preview:
         topic = M.load_topic("deck")
         ctx = dict(cfg.get("ctx", {}))
         ctx["content"] = cfg
+        ctx["slug"] = slug
         ctx.update(topic.prepare(ctx) if hasattr(topic, "prepare") else {})
         self.ctx = ctx
         self.scene_fns = topic.build(ctx)
+        self._fx_warm = set()   # 已预渲染的 fx 镜头 id
 
         # 近似时间线：min_dur 当镜头时长，字幕按句子均分（真值要跑 TTS）
         self.timeline, self.total = self._timeline()
@@ -135,6 +137,27 @@ class Preview:
             t += d
         return subs
 
+    def _warm_fx(self, item):
+        """fx 镜头首次被预览到时，同步预渲染该镜头的帧缓存（之后命中缓存）。"""
+        sid = str(item.get("id") or "")
+        if sid in self._fx_warm:
+            return
+        deck = (self.cfg.get("deck") or {}).get(sid) or {}
+        if str(deck.get("kind")) != "fx":
+            return
+        self._fx_warm.add(sid)
+        from shortvideo import htmlfx
+        w, h = (self.cfg.get("size") or [1080, 1920])[:2]
+        cache = htmlfx.cache_dir(f"{self.slug}.content.json", sid)
+        expect = int(round(float(item.get("dur") or 4.0) * self.fps)) + 1
+        html_path = htmlfx.fx_file(f"{self.slug}.content.json", sid)
+        if not os.path.exists(html_path):
+            raise FileNotFoundError(
+                f"fx 镜头 {sid} 缺页面 {html_path}：先在动效面板生成/上传。")
+        if htmlfx._stale(html_path, cache, expect):
+            htmlfx.prerender(f"{self.slug}.content.json", [dict(item, _deck=deck)],
+                             int(w), int(h), fps=self.fps, log=lambda s: None)
+
     def shot_at(self, t):
         for idx, item in enumerate(self.timeline):
             if item["start"] <= t < item["start"] + item["dur"]:
@@ -151,6 +174,7 @@ class Preview:
         idx = self.shot_at(t)
         item = self.timeline[idx]
         lt = max(0.0, min(t - item["start"], item["dur"] - 1e-3))
+        self._warm_fx(item)
         fn = self.scene_fns.get(item["id"])
         if fn is None:
             raise KeyError(item["id"])

@@ -11,7 +11,8 @@
 <header class="btbar">
   <div class="brand"><span class="mark">S</span><span class="name">shortvideo</span></div>
   <div class="sep"></div>
-  <a class="tbtn" href="/">← 片库</a>
+  <!-- 片库链接由 batch.js 按 BASE 注入（/shortvideo 反代下不能写死 "/"，会整站套娃） -->
+  <a class="tbtn" id="btnLib">← 剪辑台</a>
   <div class="bt-title">批量工序</div>
   <div class="grow"></div>
   <button class="tbtn" id="btnAll">跑全部待办</button>

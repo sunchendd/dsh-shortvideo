@@ -65,12 +65,17 @@ async function waitServer(port, tries = 80) {
   let server = null;
   const already = await waitServer(PORT, 2);
   if (!already) {
-    // 必须用带 Pillow 的解释器：系统 python3 装了 Pillow 才行，否则帧接口全 500、
-    // 页面里 S.proj 为 null，自检会得到一堆 undefined（第一次就是这么踩的）
+    // 必须用带 Pillow 的解释器：否则帧接口全 500、页面里 S.proj 为 null，
+    // 自检会得到一堆 undefined（第一次就是这么踩的）。
+    // 探测链与 sv/verify.sh 对齐：SV_PY > 仓库 .venv > 相邻/家目录 shortvideo-lab/.venv > python3。
     const PY = process.env.SV_PY
-      || (fs.existsSync("/root/shortvideo-lab/.venv/bin/python")
-            ? "/root/shortvideo-lab/.venv/bin/python"
-            : path.join(ROOT, ".venv", "bin", "python"));
+      || (fs.existsSync(path.join(ROOT, ".venv", "bin", "python"))
+            ? path.join(ROOT, ".venv", "bin", "python")
+            : fs.existsSync(path.join(ROOT, "..", "shortvideo-lab", ".venv", "bin", "python"))
+              ? path.join(ROOT, "..", "shortvideo-lab", ".venv", "bin", "python")
+              : fs.existsSync(path.join(os.homedir(), "shortvideo-lab", ".venv", "bin", "python"))
+                ? path.join(os.homedir(), "shortvideo-lab", ".venv", "bin", "python")
+                : "python3");
     server = spawn(fs.existsSync(PY) ? PY : "python3",
                    [path.join(ROOT, "ui", "preview.py"), "--port", PORT], {
       cwd: ROOT, stdio: "ignore", detached: true,
@@ -133,15 +138,18 @@ async function waitServer(port, tries = 80) {
     // 按一次 Esc：命令面板关掉、且人还留在编辑页
     out.escStayed = location.href === urlBefore && q("#palette").hidden === true;
 
-    // 五个面板能打开
-    const panels = {};
-    for (const p of ["assets", "voice", "theme", "checks"]) {
-      await click(".rail button[data-panel='" + p + "']");
-      await sleep2(700);
-      panels[p] = q("#drawer").classList.contains("on") && qa("#drawerList .asset, #drawerList .meta").length > 0;
-      await click("#drawerClose"); await sleep2(200);
-    }
-    out.panels = panels;
+    // 检查器能开合；聊天框直改时长（NL → 服务端 → 重载）
+    await click("#btnInsp");
+    await sleep2(300);
+    out.insp = document.body.classList.contains("insp-open");
+    await click("#btnInsp");
+    await sleep2(200);
+    out.chat = !!q("#nlInput");
+    await type("#nlInput", "三扇门一辆车的科普：先抛问题，再讲规则，最后给结论并引导评论");
+    q("#nlForm").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    await sleep2(1500);
+    out.genStarted = Array.prototype.some.call(
+      qa("#nlLog .nlrow"), function (x) { return x.textContent.indexOf("已开工") >= 0; });
     out.finalErrors = (window.__errs || []).length;
     return out;
   `);
@@ -150,7 +158,7 @@ async function waitServer(port, tries = 80) {
   try {
     const raw = execFileSync("node", [
       path.join(ROOT, "ui", "tools", "drive.js"),
-      "--url", `http://127.0.0.1:${PORT}/app/#${SLUG}`,
+      "--url", `http://127.0.0.1:${PORT}/app/editor.html#${SLUG}`,
       "--eval-file", ops,
     ], { cwd: ROOT, encoding: "utf8", timeout: 180000 });
     r = JSON.parse(raw);
@@ -177,8 +185,8 @@ async function waitServer(port, tries = 80) {
     check("重做能再次删除", r.shots && r.shots.n3 === r.shots.n0 - 1, JSON.stringify(r.shots));
     check("⌘K 命令面板能打开", r.paletteOpen === true);
     check("Esc 不会离开编辑页", r.escStayed === true);
-    const panelsOk = r.panels && Object.values(r.panels).every(Boolean);
-    check("四个抽屉都能打开", panelsOk, JSON.stringify(r.panels));
+    check("检查器能开合", r.insp === true);
+    check("聊天框能开工生成", r.genStarted === true);
   }
 
   if (!KEEP) cleanup();

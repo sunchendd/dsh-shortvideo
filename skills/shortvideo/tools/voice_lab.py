@@ -10,7 +10,7 @@
   打印人看的表格，并把结果落 <out>/metrics.json + <out>/prosody.json
 
 用法：
-  python voice_lab.py --preset all --out /root/shortvideo-lab/voice
+  python voice_lab.py --preset all --out /tmp/shortvideo-voice-lab
   python voice_lab.py --preset yunxi --mood hook,reveal --jobs 2
   python voice_lab.py --selfcheck          # 只跑 build_voice 向后兼容断言（不联网）
 

@@ -1,0 +1,7 @@
+
+/* ------------------------------------------------------------ 动效面板（fx） */
+#fDeck select { width: 100%; }
+.fxprev { margin-top: 8px; border: 1px solid var(--line2); border-radius: 6px;
+  overflow: hidden; background: var(--bg2); }
+.fxprev img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: contain;
+  background: #f7f8fa; }

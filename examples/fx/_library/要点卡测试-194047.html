@@ -1,0 +1,168 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<!-- fx-template day0-card：信息密度版。小字号多行要点 + 右侧数据卡 + 进度分段 + 微粒子 -->
+<style>
+  html,body{margin:0;padding:0;overflow:hidden;background:var(--bg);
+    -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+  :root{--bg:#F7F8FA;--accent:#30A2FF;--amber:#FDB515;--ink:#15171C;--dim:#8A94A6;--line:#DDE3EC}
+  #stage{position:relative;width:100vw;height:100vh;font-family:"Helvetica Neue",Helvetica,
+         Arial,-apple-system,"PingFang SC","Noto Sans SC",sans-serif;color:var(--ink);
+         padding:0 5vw;box-sizing:border-box}
+  #bgGrid{position:absolute;inset:0;
+    background-image:linear-gradient(to right,rgba(21,23,28,.04) 1px,transparent 1px);
+    background-size:calc(100vw/24) 100%}
+  header{position:absolute;left:5vw;right:24vw;top:5vh;display:flex;align-items:center;
+         gap:1vw;font-weight:600;font-size:2.2vh;color:var(--dim)}
+  .chip{display:inline-block;padding:.8vh 1.1vh;border-radius:.6vh;font-weight:800;
+        font-size:2.1vh;letter-spacing:.13em;transform:scale(.7);opacity:0}
+  .chip.amber{background:var(--amber);color:#fff}
+  .chip.ghost{border:1px solid var(--line);color:var(--dim);background:#fff;letter-spacing:.05em}
+  .grow{flex:1}
+  #title{position:absolute;left:5vw;top:14.5vh;width:56vw;font-weight:800;font-size:6.6vh;
+         line-height:1.06;letter-spacing:-.015em;clip-path:inset(0 100% 0 0)}
+  #accentbar{position:absolute;left:5vw;top:12.8vh;width:5vw;height:.7vh;background:var(--accent);
+             transform:scaleX(0);transform-origin:0 50%}
+  /* 右侧数据卡：两枚小卡，错位排布 */
+  #stats{position:absolute;right:5vw;top:13.5vh;width:26vw;display:grid;gap:1.6vh}
+  .stat{background:#fff;border:1px solid var(--line);border-radius:1vh;padding:1.8vh 1.6vh;
+        opacity:0;transform:translateX(2vw)}
+  .stat b{display:block;font-size:4.6vh;font-weight:800;line-height:1;letter-spacing:-.02em}
+  .stat b .u{font-size:2.4vh;color:var(--accent);margin-left:.6vh}
+  .stat span{display:block;font-size:2.1vh;color:var(--dim);font-weight:600;margin-top:.8vh}
+  .stat.hot b{color:var(--accent)}
+  /* 要点：4 行，每行 标题+说明+状态徽标，行高更紧 */
+  #points{position:absolute;left:5vw;right:5vw;top:36vh}
+  .pt{display:flex;align-items:baseline;gap:1.6vh;padding:1.7vh 0;border-bottom:1px solid var(--line);
+      opacity:0;transform:translateX(-2vw);position:relative}
+  .pt:last-child{border-bottom:none}
+  .pt .no{font-weight:800;font-size:2.4vh;color:var(--accent);min-width:3.6vh}
+  .pt .tx{font-weight:700;font-size:3.2vh;line-height:1.28;flex:1}
+  .pt .tx small{display:block;font-size:2.2vh;color:var(--dim);font-weight:600;margin-top:.5vh}
+  .pt .tx b{color:var(--accent);font-weight:800}
+  .pt .tag{font-size:1.9vh;font-weight:800;letter-spacing:.12em;color:var(--accent);
+           border:1px solid rgba(48,162,255,.45);border-radius:.5vh;padding:.5vh .9vh;
+           background:rgba(48,162,255,.06)}
+  .pt .tag.warm{color:#B57E00;border-color:rgba(253,181,21,.55);background:rgba(253,181,21,.10)}
+  /* 底部：进度分段（5 段依次点亮）+ 脚注 */
+  #segs{position:absolute;left:5vw;right:5vw;bottom:9.5vh;display:flex;gap:.8vw;height:.9vh;
+        transform:scaleY(.4);opacity:0;transform-origin:50% 100%}
+  #segs i{flex:1;background:var(--line);border-radius:.4vh}
+  #segs i.on{background:var(--accent)}
+  #segs i.hot{background:var(--amber)}
+  #footer{position:absolute;left:5vw;right:5vw;bottom:4.6vh;display:flex;justify-content:space-between;
+          font-size:2.1vh;color:var(--dim);font-weight:600;opacity:0}
+  #particles{position:absolute;inset:0;pointer-events:none}
+  .pt-dot{position:absolute;border-radius:50%;background:var(--accent)}
+</style></head>
+<body>
+<div id="stage">
+  <div id="bgGrid"></div>
+  <header>
+    <span id="kick" class="chip amber">DAY-0 支持</span>
+    <span id="meta">Kimi K3.1 Pro × vLLM</span>
+    <span class="grow"></span>
+    <span id="src" class="chip ghost"></span>
+  </header>
+  <div id="accentbar"></div>
+  <div id="title">首日支持，开箱即用</div>
+  <div id="stats"></div>
+  <div id="points"></div>
+  <div id="segs"></div>
+  <div id="footer"><span id="flogo">vLLM × Moonshot AI</span><span>Kimi K3.1 Pro × vLLM</span></div>
+  <div id="particles"></div>
+</div>
+<script>
+// 确定性动效：seek(t) 只依赖 t。
+const POINTS = ["【稀疏注意力】跑在 KDA 混合架构,长上下文不再全量算注意力,ATTN,false", "【KV 缓存】FP8 / NVFP4 潜在编码,MXFP4 索引键，显存更省,KV,true", "预填【token 分片】,与解码侧解耦，首字更快,PREFILL,false", "解码【上下文并行】,长序列扩展近乎线性,DECODE,false"];      // 兼容两种格式："标题" 或 ["标题","说明","标签",暖色?]
+const STATS  = ["Day-0,,发布当天即可体验,true", "1.2M,tok/s,单卡聚合解码吞吐,false"];       // [[数值, 单位, 说明, 是否强调], ...]
+const DURATION = 8;
+
+const box=document.getElementById("points");
+// SOURCE 留空 = 隐藏右上角来源徽标（横屏下那个角落要让给平台的 AI 标识）
+const SRC = "vllm.ai/blog";
+if (!SRC) document.getElementById("src").style.display = "none";
+else { document.getElementById("src").textContent = SRC; }
+POINTS.map(p=>Array.isArray(p)?p:[p,"","",false]).forEach((raw,i)=>{
+  const row=document.createElement("div");row.className="pt";
+  const no=document.createElement("div");no.className="no";no.textContent=String(i+1).padStart(2,"0");
+  const tx=document.createElement("div");tx.className="tx";
+  const parts=String(raw[0]).split(/【(.+?)】/);       // 【词】→ 蓝色强调
+  tx.innerHTML=parts.map((s,k)=>k%2?`<b>${s}</b>`:s).join("");
+  if(raw[1]){const sm=document.createElement("small");sm.textContent=raw[1];tx.appendChild(sm);}
+  row.appendChild(no);row.appendChild(tx);
+  if(raw[2]){
+    const tag=document.createElement("div");
+    tag.className="tag"+(raw[3]?" warm":"");tag.textContent=raw[2];
+    tag.style.opacity=0;row.appendChild(tag);
+  }
+  box.appendChild(row);
+});
+const rows=[...box.children];
+const statBox=document.getElementById("stats");
+STATS.forEach(s=>{
+  const el=document.createElement("div");el.className="stat"+(s[3]?" hot":"");
+  el.innerHTML=`<b>${s[0]}<span class="u">${s[1]||""}</span></b><span>${s[2]}</span>`;
+  statBox.appendChild(el);
+});
+const statEls=[...statBox.children];
+const segBox=document.getElementById("segs");
+for(let i=0;i<5;i++){segBox.appendChild(document.createElement("i"));}
+const segEls=[...segBox.children];
+// 微粒子：12 颗，右上区域缓慢漂
+const pBox=document.getElementById("particles");
+const prand=(n=>()=>{n^=n<<13;n^=n>>>17;n^=n<<5;n>>>=0;return n/4294967296;})(20261104);
+const parts=[];
+for(let i=0;i<12;i++){
+  const d=document.createElement("div");d.className="pt-dot";
+  const r=2+prand()*2.2;d.style.width=r+"px";d.style.height=r+"px";
+  pBox.appendChild(d);
+  parts.push({el:d,x0:60+prand()*36,y0:8+prand()*70,vy:.9+prand()*1.2,
+              ax:.8+prand()*1.6,w1:.4+prand()*.4,p1:prand()*6.28,
+              w2:.7+prand()*.8,p2:prand()*6.28});
+}
+
+window.__fx={duration:DURATION,seek(t){
+  const ap=Math.min(1,Math.max(0,(t-0.08)/0.4));
+  const k=document.getElementById("kick");
+  k.style.opacity=ap;k.style.transform=`scale(${0.7+0.3*(1-Math.pow(1-ap,2))})`;
+  const mp=Math.min(1,Math.max(0,(t-0.3)/0.5));
+  document.getElementById("meta").style.opacity=mp*0.9;
+  document.getElementById("src").style.opacity=mp;
+  document.getElementById("src").style.transform=`scale(${0.7+0.3*mp})`;
+  const bp=Math.min(1,Math.max(0,(t-0.5)/0.8));
+  document.getElementById("title").style.clipPath=`inset(0 ${(1-bp)*100}% 0 0)`;
+  const rp=Math.min(1,Math.max(0,(t-0.35)/0.6));
+  document.getElementById("accentbar").style.transform=`scaleX(${rp})`;
+  // 数据卡：0.8s 起两枚错位滑入
+  statEls.forEach((el,i)=>{
+    const p=Math.min(1,Math.max(0,(t-0.8-i*0.22)/0.5));
+    const e=1-Math.pow(1-p,3);
+    el.style.opacity=e;el.style.transform=`translateX(${2*(1-e)}vw)`;
+  });
+  // 要点：1.3s 起逐行滑入，状态徽标在行落位后弹出
+  rows.forEach((r,i)=>{
+    const p=Math.min(1,Math.max(0,(t-1.3-i*0.42)/0.5));
+    const e=1-Math.pow(1-p,3);
+    r.style.opacity=e;r.style.transform=`translateX(${(-2*(1-e)).toFixed(3)}vw)`;
+    const tg=r.querySelector(".tag");
+    if(tg){const tp=Math.min(1,Math.max(0,(t-1.62-i*0.42)/0.4));
+      tg.style.opacity=tp;tg.style.transform=`scale(${0.7+0.3*tp})`;}
+  });
+  // 进度分段：进入 1s 后整组立起，随后逐段点亮（当前段琥珀）
+  const sp=Math.min(1,Math.max(0,(t-1.0)/0.5));
+  segBox.style.opacity=sp;segBox.style.transform=`scaleY(${0.4+0.6*sp})`;
+  segEls.forEach((el,i)=>{
+    const lit=Math.max(0,Math.min(1,(t-1.4-i*0.55)/0.3));
+    el.className=lit>=1?(i===Math.min(4,rows.length-1)?"hot":"on"):(lit>0?"on":"");
+  });
+  const fp=Math.min(1,Math.max(0,(t-2.6)/0.6));
+  document.getElementById("footer").style.opacity=fp*0.9;
+  for(const p of parts){
+    const y=((p.y0-t*p.vy)%70+70)%70+8;
+    const x=p.x0+Math.sin(t*p.w1+p.p1)*p.ax;
+    p.el.style.left=x+"vw";p.el.style.top=y+"vh";
+    p.el.style.opacity=0.15+0.18*(0.5+0.5*Math.sin(t*p.w2+p.p2));
+  }
+}};
+</script>
+</body></html>

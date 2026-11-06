@@ -1,0 +1,73 @@
+{
+  "templates": [
+    {
+      "id": "pixel-title",
+      "name": "像素拼字首镜（信息密度版）",
+      "file": "pixel-title.html",
+      "note": "细网格底 + 顶栏元信息（角标/面包屑/版本/呼吸灯）+ 像素矩阵组装 + 中型标题裁切显形 + 三枚规格条 + 漂浮粒子/扫描线。对标 vLLM 官方横屏首镜。",
+      "defaults": {
+        "TITLE": "Kimi K3.1 Pro",
+        "SUB": "Day-0 support in vLLM",
+        "LOGOS": ["vLLM", "Moonshot AI"],
+        "CHIPS": [["稀疏注意力", "跑在 KDA 混合架构"], ["KV 缓存", "FP8 / NVFP4 潜在编码"], ["解码", "上下文并行 + 算子融合"]],
+        "KICKER": "DAY-0 快讯",
+        "META": "vLLM Blog · 2026-11-04",
+        "VERSION": "v0.33.0",
+        "BG": "#F7F8FA",
+        "ACCENT": "#30A2FF",
+        "AMBER": "#FDB515",
+        "INK": "#15171C",
+        "DURATION": 6.0
+      }
+    },
+    {
+      "id": "day0-card",
+      "name": "快讯要点卡（信息密度版）",
+      "file": "day0-card.html",
+      "note": "顶栏元信息 + 中型标题裁切显形 + 右侧数据卡×2 + 4 行要点（标题/说明/状态徽标）+ 底部进度分段 + 微粒子。要点格式兼容旧纯文本。",
+      "defaults": {
+        "KICKER": "DAY-0 支持",
+        "TITLE": "首日支持，开箱即用",
+        "POINTS": [
+          ["【稀疏注意力】跑在 KDA 混合架构", "长上下文不再全量算注意力", "ATTN", false],
+          ["【KV 缓存】FP8 / NVFP4 潜在编码", "MXFP4 索引键，显存更省", "KV", true],
+          ["预填【token 分片】", "与解码侧解耦，首字更快", "PREFILL", false],
+          ["解码【上下文并行】", "长序列扩展近乎线性", "DECODE", false]
+        ],
+        "STATS": [["Day-0", "", "发布当天即可体验", true], ["1.2M", "tok/s", "单卡聚合解码吞吐", false]],
+        "META": "Kimi K3.1 Pro × vLLM",
+        "SOURCE": "vllm.ai/blog",
+        "FOOTER": "vLLM × Moonshot AI",
+        "BG": "#F7F8FA",
+        "ACCENT": "#30A2FF",
+        "AMBER": "#FDB515",
+        "INK": "#15171C",
+        "DURATION": 8.0
+      }
+    },
+    {
+      "id": "metric-count",
+      "name": "数据快讯卡（信息密度版）",
+      "file": "metric-count.html",
+      "note": "中等主数 tabular 卷动 + 自绘迷你折线（终点脉冲）+ 2×2 指标卡 + 底部脚注 + 微粒子。SPARK 填 SVG path（viewBox 0-100）。",
+      "defaults": {
+        "KICKER": "BENCHMARK",
+        "BENCH": "AgentX · 长上下文聚合吞吐",
+        "WHEN": "2026-11",
+        "VALUE": 7.8,
+        "DECIMALS": 1,
+        "SUFFIX": "x",
+        "LABEL": "每 GPU 吞吐（对比上代旗舰）",
+        "SUB": "同精度 · 同上下文 · 官方复现脚本",
+        "SPARK": "M0,88 C10,84 16,70 24,72 C34,74 40,52 52,48 C64,44 72,26 84,18 L100,10",
+        "CARDS": [["252K", "tok/s", "P50 单用户", "↑"], ["196", "tok/s", "P90 单用户", "↑"], ["41", "ms", "TTFT 中位", "↓ 32%"], ["96.4", "%", "存活率", ""]],
+        "FOOTER": "vLLM 官方基准 · 复现脚本见博客",
+        "BG": "#F7F8FA",
+        "ACCENT": "#30A2FF",
+        "AMBER": "#FDB515",
+        "INK": "#15171C",
+        "DURATION": 6.0
+      }
+    }
+  ]
+}

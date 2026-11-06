@@ -34,6 +34,8 @@ import threading
 import time
 import hashlib
 import urllib.parse
+import urllib.request  # 显式导入：LLM 桥/链接抓取直接用 urllib.request，
+                       # 不能赌别的模块恰好替我们注册过它（实测在纯进程里会 AttributeError）
 
 import preview_render as PV
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -521,9 +523,25 @@ asyncio.run(go())
     raise RuntimeError(((r.stdout or "") + (r.stderr or ""))[-300:] or "合成失败且没有可用成片")
 
 
+def _ffmpeg_exe():
+    """两级回退：imageio_ffmpeg → 系统 ffmpeg；都没有就明确报错（macOS/Linux 通用）。"""
+    try:
+        import imageio_ffmpeg
+        return imageio_ffmpeg.get_ffmpeg_exe()
+    except ImportError:
+        pass
+    found = shutil.which("ffmpeg")
+    if found:
+        return found
+    raise RuntimeError(
+        "[x] 找不到 ffmpeg（试听/抽帧必需）。请任选其一：\n"
+        "    pip install imageio-ffmpeg   # 自带静态 ffmpeg\n"
+        "    brew install ffmpeg          # 或使用系统 ffmpeg")
+
+
 def _sample_from_video(voice_key, out_path):
     """截取一条使用该音色的成片的 1.2s~4.6s，作为试听。"""
-    import imageio_ffmpeg
+    ff = _ffmpeg_exe()
     for slug in _slug_list():
         try:
             cfg = json.load(open(os.path.join(EX, f"{slug}.content.json"), encoding="utf-8"))
@@ -535,7 +553,6 @@ def _sample_from_video(voice_key, out_path):
         mp4 = os.path.join(OUT, slug, f"{slug}.mp4")
         if not os.path.exists(mp4):
             continue
-        ff = imageio_ffmpeg.get_ffmpeg_exe()
         r = subprocess.run([ff, "-y", "-v", "error", "-ss", "1.2", "-t", "3.4",
                             "-i", mp4, "-vn", "-c:a", "libmp3lame", "-b:a", "96k",
                             out_path], capture_output=True, text=True, timeout=120)
@@ -750,17 +767,46 @@ def _run_stage(slug, stage, opts=None, jid=None):
         preset = (opts or {}).get("preset") or "xhs"
         cmd = [PY, os.path.join(TOOLS, "make.py"), "--content", content,
                "--topic", "deck", "--out", mp4, "--jobs", "2"]
+        # 项目的原生尺寸：preset 不覆盖时（xhs）以 content.json 的 size 为准
+        # ——横屏项目走 xhs 预设就该出 1920×1080，不能再写死竖屏。
+        try:
+            cfg_size = (json.load(open(content, encoding="utf-8")).get("size")
+                        or [1080, 1920])
+            native = f"{int(cfg_size[0])}x{int(cfg_size[1])}"
+            native_fps = int(json.load(open(content, encoding="utf-8")).get("fps") or 30)
+        except Exception:  # noqa: BLE001
+            native, native_fps = "1080x1920", 30
         if preset == "draft":
             # 快速预览：720x1280 / 24fps / veryfast，约 1/3 耗时。
             # 注意 make.py 原来没有 --size，第一次接的时候直接 argparse 报错，
             # 而前端把"失败"当成了"完成"——两个都修了。
             cmd += ["--size", "720x1280", "--fps", "24", "--preset", "veryfast", "--crf", "26"]
+            size_note, fps_note = "720x1280", 24
+        elif preset == "draft-wide":
+            # 横屏项目的快速预览：按原生宽高比缩到 1280×720，不把横版塞进竖屏
+            cmd += ["--size", "1280x720", "--fps", "24", "--preset", "veryfast", "--crf", "26"]
+            size_note, fps_note = "1280x720", 24
+        elif preset in ("2k", "4k"):
+            # 高清档：按项目画幅方向升到 2K/4K（竖屏 1440×2560/2160×3840，
+            # 横屏 2560×1440/3840×2160），帧率/编码质量沿用项目设置。
+            # fx 帧缓存存的是物理分辨率帧（1080p 设计 × dpr2 = 3840×2160），
+            # 4K 导出正好 1:1 取用，2K 是高质量缩小——都不用重截。
+            w0, h0 = int(cfg_size[0]), int(cfg_size[1])
+            landscape = w0 > h0
+            k = 2 if (preset == "2k") else 4
+            tw, th = (2560, 1440) if landscape else (1440, 2560)
+            if k == 4:
+                tw, th = (3840, 2160) if landscape else (2160, 3840)
+            cmd += ["--size", f"{tw}x{th}", "--crf", "18"]
+            size_note, fps_note = f"{tw}x{th}", native_fps
+        else:
+            size_note, fps_note = native, native_fps
         ok_run, tail_run = run(cmd)
         if ok_run and os.path.exists(mp4):
-            # 快速预览是 720x1280，交付界面不能还写着 1080x1920 —— 以实际出片为准
+            # 快速预览是 720p，交付界面不能还写着原生尺寸 —— 以实际出片为准
             try:
-                json.dump({"preset": preset, "size": "720x1280" if preset == "draft" else "1080x1920",
-                           "fps": 24 if preset == "draft" else 30,
+                json.dump({"preset": preset, "size": size_note,
+                           "fps": fps_note,
                            "at": time.strftime("%Y-%m-%d %H:%M:%S")},
                           open(os.path.join(d, ".render.json"), "w", encoding="utf-8"))
             except OSError:
@@ -873,6 +919,15 @@ def _start_job(kind, slug, extra=None):
                                    capture_output=True, text=True, timeout=1800)
                 tail = (r.stdout or "")[-1200:]
                 ok = r.returncode == 0
+            elif kind == "generate":
+                ex = extra or {}
+                ok, tail = _generate_job(jid, slug, ex.get("req") or "")
+            elif kind == "media_export":
+                ex = extra or {}
+                ok, tail = _media_export(jid, ex.get("clips"), ex.get("name"),
+                                         ex.get("preset") or "xhs")
+            elif kind == "wizard_render":
+                ok, tail = _wizard_render_job(jid, extra or {})
             else:
                 ok, tail = _rerender_covers(slug, (extra or {}).get("theme"))
             with _JOBS_LOCK:
@@ -893,6 +948,1361 @@ def _start_job(kind, slug, extra=None):
 def _job(jid):
     with _JOBS_LOCK:
         return _JOBS.get(jid)
+
+
+# ============================================================ 视频工作台（上传视频）
+# 用户上传的成片素材走这一套：素材池（media/files）+ 时间线（timeline.json）
+# + ffmpeg 导出（media/exports）。和程序化渲染的项目（examples/*.content.json）
+# 是两条线，互不干扰。
+
+MEDIA = os.path.join(REPO, "media")
+MEDIA_FILES = os.path.join(MEDIA, "files")
+MEDIA_THUMBS = os.path.join(MEDIA, "thumbs")
+MEDIA_EXPORTS = os.path.join(MEDIA, "exports")
+MEDIA_PROJECTS = os.path.join(MEDIA, "projects")
+MEDIA_HISTORY = os.path.join(MEDIA, "history")
+MEDIA_TL = os.path.join(MEDIA, "timeline.json")
+MEDIA_FOLDERS = os.path.join(MEDIA, "folders.json")  # 文件夹路径清单（嵌套用 "/" 表层级）
+VIDEO_EXTS = {".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v",
+              ".mpg", ".mpeg", ".ts", ".flv", ".wmv"}
+_TL_LOCK = threading.RLock()  # 可重入：_tl_undo 持锁调 _tl_save
+_MEDIA_LOCK = threading.Lock()
+_MEDIA_SEQ = [0]
+
+for _d in (MEDIA_FILES, MEDIA_THUMBS, MEDIA_EXPORTS, MEDIA_PROJECTS, MEDIA_HISTORY):
+    os.makedirs(_d, exist_ok=True)
+
+
+def _media_seq_init():
+    """重启后编号接着历史走：m1、m2 已存在就从 m3 起。"""
+    mx = 0
+    for f in os.listdir(MEDIA_FILES):
+        m = re.fullmatch(r"m(\d+)", os.path.splitext(f)[0])
+        if m:
+            mx = max(mx, int(m.group(1)))
+    _MEDIA_SEQ[0] = mx
+
+
+_media_seq_init()
+
+
+def _probe_video(path):
+    """ffprobe 出时长/分辨率/帧率/有没有音轨。探测不了就如实报错，不编默认值。"""
+    ff = shutil.which("ffprobe")
+    if not ff:
+        raise RuntimeError("找不到 ffprobe（随 ffmpeg 一起装）：brew install ffmpeg")
+    r = subprocess.run([ff, "-v", "error", "-print_format", "json",
+                        "-show_format", "-show_streams", path],
+                       capture_output=True, text=True, timeout=60)
+    data = json.loads(r.stdout or "{}")
+    dur = float((data.get("format") or {}).get("duration") or 0)
+    w = h = fps = 0
+    has_audio = False
+    codec = ""
+    for st in data.get("streams") or []:
+        if st.get("codec_type") == "video" and not w:
+            w, h = int(st.get("width") or 0), int(st.get("height") or 0)
+            rate = st.get("avg_frame_rate") or st.get("r_frame_rate") or "0/1"
+            try:
+                num, _, den = rate.partition("/")
+                fps = round(float(num) / float(den or 1), 2)
+            except Exception:  # noqa: BLE001
+                fps = 0
+            codec = st.get("codec_name") or ""
+        if st.get("codec_type") == "audio":
+            has_audio = True
+    return {"dur": round(dur, 3), "w": w, "h": h, "fps": fps,
+            "has_audio": has_audio, "codec": codec}
+
+
+def _safe_name(name):
+    base = os.path.basename(str(name or "")).strip() or "video.mp4"
+    return re.sub(r'[\\/:*?"<>|\r\n]', "_", base)
+
+
+def _media_register(src, orig_name):
+    """把一个本地视频收进素材池，返回它的 meta。复制（不动原文件）。"""
+    ext = os.path.splitext(orig_name)[1].lower() or ".mp4"
+    if ext not in VIDEO_EXTS:
+        raise RuntimeError(f"不支持的格式 {ext}（要 {', '.join(sorted(VIDEO_EXTS))}）")
+    with _MEDIA_LOCK:
+        _MEDIA_SEQ[0] += 1
+        mid = f"m{_MEDIA_SEQ[0]}"
+    dst = os.path.join(MEDIA_FILES, mid + ext)
+    shutil.copy2(src, dst)
+    meta = {"id": mid, "name": _safe_name(orig_name), "ext": ext,
+            "size": os.path.getsize(dst), "at": time.strftime("%Y-%m-%d %H:%M:%S")}
+    try:
+        meta.update(_probe_video(dst))
+    except Exception as e:  # noqa: BLE001
+        meta["probe_error"] = str(e)[:200]
+    json.dump(meta, open(os.path.join(MEDIA_FILES, mid + ".json"), "w", encoding="utf-8"),
+              ensure_ascii=False, indent=1)
+    return meta
+
+
+def _media_all():
+    out = []
+    for f in sorted(os.listdir(MEDIA_FILES)):
+        if f.endswith(".json"):
+            try:
+                out.append(json.load(open(os.path.join(MEDIA_FILES, f), encoding="utf-8")))
+            except Exception:  # noqa: BLE001
+                pass
+    out.sort(key=lambda m: int(m["id"][1:]) if str(m.get("id", "m0"))[1:].isdigit() else 0)
+    # 绝对路径给前端「复制文件路径 / 在 Finder 中显示」用；文件本体都在 MEDIA_FILES。
+    for m in out:
+        m["path"] = os.path.join(MEDIA_FILES, f"{m.get('id')}{m.get('ext') or '.mp4'}")
+        m.setdefault("folder", "")  # 旧素材没有该字段：补空 = 未分类
+    return out
+
+
+# ---------------------------------------------------------------- 文件夹（嵌套）
+# 设计：文件本体永远平铺在 media/files/，分类只是元数据里的 folder 字段
+# （存完整路径如 "旅行/2024"，"" = 未分类）；层级清单存 folders.json。
+# 移动/重命名/删除都是字符串运算，不碰文件 → 时间线引用永不断链。
+
+def _folders_all():
+    try:
+        v = json.load(open(MEDIA_FOLDERS, encoding="utf-8"))
+        return [str(x) for x in v] if isinstance(v, list) else []
+    except Exception:  # noqa: BLE001
+        return []
+
+
+def _folders_save(paths):
+    with _MEDIA_LOCK:
+        json.dump(paths, open(MEDIA_FOLDERS, "w", encoding="utf-8"),
+                  ensure_ascii=False, indent=1)
+
+
+def _safe_folder_path(path):
+    """'旅行//2024/' → '旅行/2024'。每级清洗非法字符，空段丢弃，天然防路径穿越。"""
+    segs = []
+    for seg in str(path or "").split("/"):
+        seg = re.sub(r'[\\:*?"<>|\r\n]', "_", seg).strip().strip(".")
+        if seg:
+            segs.append(seg)
+    return "/".join(segs)
+
+
+def _media_set_folder(mid, folder):
+    fp = os.path.join(MEDIA_FILES, mid + ".json")
+    try:
+        meta = json.load(open(fp, encoding="utf-8"))
+    except Exception:  # noqa: BLE001
+        return
+    meta["folder"] = folder
+    json.dump(meta, open(fp, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+
+
+def _media_get(mid):
+    for m in _media_all():
+        if m.get("id") == mid:
+            return m
+    return None
+
+
+def _media_path(mid):
+    meta = _media_get(mid)
+    if not meta:
+        return None
+    # 只认视频扩展名——目录里还有同名的 m1.json 元数据，不能拿来当输入
+    for f in sorted(os.listdir(MEDIA_FILES)):
+        stem, ext = os.path.splitext(f)
+        if stem == mid and ext.lower() in VIDEO_EXTS:
+            return os.path.join(MEDIA_FILES, f)
+    return None
+
+
+def _tl_load():
+    try:
+        return json.load(open(MEDIA_TL, encoding="utf-8"))
+    except Exception:  # noqa: BLE001
+        return {"name": "工作台", "clips": [], "rev": 0}
+
+
+def _proj_name(tl=None):
+    nm = _safe_name((tl or _tl_load()).get("name") or "工作台").rstrip(".") or "工作台"
+    return nm
+
+
+def _proj_path(name):
+    return os.path.join(MEDIA_PROJECTS, _safe_name(name).rstrip(".") + ".json")
+
+
+def _proj_list():
+    out = []
+    for f in sorted(os.listdir(MEDIA_PROJECTS)):
+        if f.endswith(".json"):
+            out.append(f[:-len(".json")])
+    return out
+
+
+def _tl_save(clips, name=None):
+    """落盘活动时间线。每次保存都镜像一份工程副本并写历史快照——
+    服务端撤销就靠这串快照（保留 40 份，和剪辑台的 history 同思路）。"""
+    with _TL_LOCK:
+        cur = _tl_load()
+        nm = _safe_name(name or cur.get("name") or "工作台").rstrip(".") or "工作台"
+        data = {"name": nm, "clips": clips, "rev": int(cur.get("rev") or 0) + 1,
+                "at": time.strftime("%Y-%m-%d %H:%M:%S")}
+        json.dump(data, open(MEDIA_TL, "w", encoding="utf-8"),
+                  ensure_ascii=False, indent=1)
+        try:
+            json.dump(data, open(_proj_path(nm), "w", encoding="utf-8"),
+                      ensure_ascii=False, indent=1)
+            hdir = os.path.join(MEDIA_HISTORY, nm)
+            os.makedirs(hdir, exist_ok=True)
+            hp = os.path.join(hdir, f"r{data['rev']:06d}.json")
+            json.dump({"clips": clips, "rev": data["rev"], "at": data["at"]},
+                      open(hp, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+            olds = sorted(f for f in os.listdir(hdir) if f.startswith("r"))
+            for f in olds[:-40]:
+                try:
+                    os.unlink(os.path.join(hdir, f))
+                except OSError:
+                    pass
+        except OSError:
+            pass  # 历史写失败不影响主流程
+        return data
+
+
+def _tl_switch(name):
+    nm = _safe_name(str(name or "")).rstrip(".")
+    src = _proj_path(nm)
+    if not nm or not os.path.isfile(src):
+        return None
+    with _TL_LOCK:
+        data = json.load(open(src, encoding="utf-8"))
+        data["rev"] = int(_tl_load().get("rev") or 0) + 1
+        data["name"] = nm
+        json.dump(data, open(MEDIA_TL, "w", encoding="utf-8"),
+                  ensure_ascii=False, indent=1)
+        return data
+
+
+def _tl_undo():
+    """回到上一个历史快照（服务端撤销；重做仍只在前端）。"""
+    with _TL_LOCK:
+        cur = _tl_load()
+        rev = int(cur.get("rev") or 0)
+        hdir = os.path.join(MEDIA_HISTORY, _proj_name(cur))
+        if not os.path.isdir(hdir):
+            return None
+        prevs = []
+        for f in os.listdir(hdir):
+            m = re.fullmatch(r"r(\d{6})\.json", f)
+            if m and int(m.group(1)) < rev:
+                prevs.append((int(m.group(1)), f))
+        if not prevs:
+            return None
+        prevs.sort(reverse=True)
+        data = json.load(open(os.path.join(hdir, prevs[0][1]), encoding="utf-8"))
+        return _tl_save(data.get("clips") or [], cur.get("name"))
+
+
+def _import_paths(paths, scan_dirs):
+    """按路径导入 + 扫目录。找不到的如实列出来，不静默吞掉。"""
+    added, missing = [], []
+    for p in paths or []:
+        p = os.path.expanduser(str(p))
+        name = os.path.basename(p)
+        if os.path.isfile(p) and os.path.splitext(p)[1].lower() in VIDEO_EXTS:
+            try:
+                added.append(_media_register(p, name))
+            except Exception as e:  # noqa: BLE001
+                missing.append(f"{name}（{e}）")
+        else:
+            missing.append(name)
+    for d in scan_dirs or []:
+        d = os.path.expanduser(str(d))
+        if not os.path.isdir(d):
+            continue
+        for f in sorted(os.listdir(d)):
+            fp = os.path.join(d, f)
+            if os.path.isfile(fp) and os.path.splitext(f)[1].lower() in VIDEO_EXTS:
+                try:
+                    added.append(_media_register(fp, f))
+                except Exception:  # noqa: BLE001
+                    pass
+    return added, missing
+
+
+def _media_thumb(mid, t, w):
+    """单帧缩略图，按 (id, 0.5s 档位, 宽度) 缓存成 jpg。"""
+    src = _media_path(mid)
+    if not src:
+        return None
+    meta = _media_get(mid) or {}
+    dur = float(meta.get("dur") or 0)
+    if dur:
+        t = max(0.0, min(t, max(dur - 0.1, 0)))
+    tq = round(float(t) * 2) / 2
+    w = max(80, min(int(w or 160), 640))
+    cache = os.path.join(MEDIA_THUMBS, f"{mid}_{int(tq * 1000)}_{w}.jpg")
+    if os.path.exists(cache) and os.path.getsize(cache) > 0:
+        return cache
+    ff = _ffmpeg_exe()
+    r = subprocess.run([ff, "-y", "-v", "error", "-ss", str(tq), "-i", src,
+                        "-frames:v", "1", "-vf", f"scale={w}:-2", "-q:v", "6", cache],
+                       capture_output=True, text=True, timeout=60)
+    if r.returncode == 0 and os.path.exists(cache):
+        return cache
+    return None
+
+
+def _media_exports():
+    out = []
+    for f in sorted(os.listdir(MEDIA_EXPORTS), reverse=True):
+        if f.endswith(".mp4"):
+            fp = os.path.join(MEDIA_EXPORTS, f)
+            out.append({"name": f, "size": os.path.getsize(fp),
+                        "at": time.strftime("%Y-%m-%d %H:%M", time.localtime(os.path.getmtime(fp)))})
+    return out
+
+
+def _fmt_sec(v):
+    v = float(v)
+    return f"{v:.2f}".rstrip("0").rstrip(".") if v else "0"
+
+
+def _media_export(jid, clips, name, preset):
+    """导出任务体：逐段重编码（掐 in/out、统一规格）→ concat 拼接。"""
+    import media_nl  # noqa: F401  复用同一目录下的解析器模块（触发无副作用）
+
+    def log(msg):
+        with _JOBS_LOCK:
+            if jid in _JOBS:
+                _JOBS[jid]["log"].append(str(msg))
+
+    ff = _ffmpeg_exe()
+    clips = [c for c in (clips or []) if _media_path(c.get("media"))]
+    if not clips:
+        return False, "时间线上没有可用素材"
+    name = _safe_name(name or "export").rstrip(".") or "export"
+    if not name.endswith(".mp4"):
+        name += ".mp4"
+
+    first = _media_get(clips[0]["media"]) or {}
+    if preset == "source" and first.get("w"):
+        W, H, FPS = (int(first["w"]) // 2) * 2, (int(first["h"]) // 2) * 2, 30
+    else:
+        W, H, FPS = 1080, 1920, 30
+    vf = (f"scale={W}:{H}:force_original_aspect_ratio=decrease,"
+          f"pad={W}:{H}:(ow-iw)/2:(oh-ih)/2,fps={FPS}")
+
+    tmp = os.path.join(MEDIA_EXPORTS, f".tmp-{jid}")
+    shutil.rmtree(tmp, ignore_errors=True)
+    os.makedirs(tmp, exist_ok=True)
+    try:
+        n = len(clips)
+        parts = []
+        for i, c in enumerate(clips):
+            meta = _media_get(c["media"]) or {}
+            dur = max(float(c.get("out") or 0) - float(c.get("in") or 0), 0.2)
+            log(f"[{i + 1}/{n}] 处理 {meta.get('name')}（{_fmt_sec(dur)}s）")
+            part = os.path.join(tmp, f"clip_{i:03d}.mp4")
+            cmd = [ff, "-y", "-v", "error", "-ss", f"{float(c.get('in') or 0):.3f}",
+                   "-t", f"{dur:.3f}", "-i", _media_path(c["media"])]
+            if meta.get("has_audio"):
+                af = ["-af", "volume=0"] if c.get("mute") else []
+                cmd += ["-c:v", "libx264", "-preset", "veryfast", "-crf", "22",
+                        "-pix_fmt", "yuv420p", "-vf", vf] + af + [
+                        "-c:a", "aac", "-b:a", "128k", "-ar", "48000", "-ac", "2"]
+            else:
+                # 没有音轨的段补静音，否则 concat 时长会错位
+                cmd += ["-f", "lavfi", "-t", f"{dur:.3f}", "-i", "anullsrc=r=48000:cl=stereo",
+                        "-map", "0:v:0", "-map", "1:a:0", "-shortest",
+                        "-c:v", "libx264", "-preset", "veryfast", "-crf", "22",
+                        "-pix_fmt", "yuv420p", "-vf", vf,
+                        "-c:a", "aac", "-b:a", "128k", "-ar", "48000", "-ac", "2"]
+            r = subprocess.run(cmd + [part], capture_output=True, text=True, timeout=1800)
+            if r.returncode != 0:
+                return False, ((r.stderr or "")[-800:] or f"第{i + 1}段编码失败")
+            parts.append(part)
+        log(f"[{n}/{n}] 拼接…")
+        lst = os.path.join(tmp, "list.txt")
+        with open(lst, "w", encoding="utf-8") as f:
+            for p in parts:
+                f.write("file '" + p.replace("'", "'\\''") + "'\n")
+        final = os.path.join(MEDIA_EXPORTS, name)
+        r = subprocess.run([ff, "-y", "-v", "error", "-f", "concat", "-safe", "0",
+                            "-i", lst, "-c", "copy", "-movflags", "+faststart", final],
+                           capture_output=True, text=True, timeout=1800)
+        if r.returncode != 0:
+            return False, ((r.stderr or "")[-800:] or "拼接失败")
+        try:
+            meta = _probe_video(final)
+            log(f"完成：{name}（{_fmt_sec(meta.get('dur') or 0)}s，"
+                f"{meta.get('w')}×{meta.get('h')}，{os.path.getsize(final) // 1024} KB）")
+        except Exception:  # noqa: BLE001
+            log(f"完成：{name}")
+        return True, f"导出完成 → {name}"
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def _llm_draft_lines(req):
+    """需求只有一两句时，让 LLM 按五段式扩成 5 句口播；没配置/失败返回 None。"""
+    cfg = _llm_cfg()
+    if not cfg:
+        return None
+    base = cfg["base_url"].rstrip("/")
+    url = base + ("/chat/completions" if re.search(r"/v\d+[a-z]*$", base) else "/v1/chat/completions")
+    payload = {"model": cfg.get("model") or "default", "temperature": 0.4, "max_tokens": 400,
+               "messages": [
+                   {"role": "system", "content":
+                    "你是竖屏科普短视频编剧。把用户的需求写成 5 句口播台词（钩子/规则/原理/高潮/实战收尾）。"
+                    "只输出 JSON 数组：5 个字符串，每句 ≤24 字，口语化，第 1 句必须是钩子，最后 1 句引导评论区。"},
+                   {"role": "user", "content": req}]}
+    req_ = urllib.request.Request(url, data=json.dumps(payload).encode(),
+                                  headers={"Content-Type": "application/json",
+                                           "Authorization": "Bearer " + cfg.get("api_key", "")})
+    with urllib.request.urlopen(req_, timeout=30) as resp:
+        data = json.loads(resp.read().decode())
+    content = ((data.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
+    m = re.search(r"\[", content)
+    if not m:
+        return None
+    depth, start = 0, m.start()
+    for k in range(start, len(content)):
+        if content[k] == "[":
+            depth += 1
+        elif content[k] == "]":
+            depth -= 1
+            if depth == 0:
+                arr = json.loads(content[start:k + 1])
+                lines = [str(x).strip() for x in arr if str(x).strip()][:6]
+                return lines if len(lines) >= 3 else None
+    return None
+
+
+def _llm_cfg():
+    """LLM 桥配置：SV_LLM_* > LLM_* > media/llm.json；都没有就是纯规则模式。"""
+    for pfx in ("SV_LLM", "LLM"):
+        b = os.environ.get(f"{pfx}_BASE_URL")
+        if b:
+            return {"base_url": b, "api_key": os.environ.get(f"{pfx}_API_KEY") or "",
+                    "model": os.environ.get(f"{pfx}_MODEL") or ""}
+    f = os.path.join(MEDIA, "llm.json")
+    if os.path.isfile(f):
+        try:
+            d = json.load(open(f, encoding="utf-8"))
+            if d.get("baseUrl"):
+                return {"base_url": str(d["baseUrl"]), "api_key": str(d.get("apiKey") or ""),
+                        "model": str(d.get("model") or "")}
+        except Exception:  # noqa: BLE001
+            pass
+    return None
+
+
+# ---------------------------------------------------------------- htmlfx：AI 生成 HTML 动效
+# 契约与渲染器见 skills/shortvideo/tools/shortvideo/htmlfx.py + docs/design/htmlfx.md
+
+_FX_SYS_PROMPT = """你是短视频 HTML 动效生成器。输出**一个完整的单文件 HTML**（内联 CSS/JS，无外部资源），
+它会被 headless Chrome 按 seek(t) 契约逐帧截屏，拼成横屏 1920×1080 的短视频镜头。
+
+硬性契约（违反就废）：
+1. 页面必须有 window.__fx = { duration: 秒数, seek(tSeconds) {...} }
+2. seek(t) 必须是确定性的：第 t 秒的画面只由 t 决定。禁止 requestAnimationFrame、
+   Date.now()、performance.now()、setTimeout 驱动状态、CSS animation/transition 自动播放。
+   动效全部在 seek(t) 里用公式直接设置 style（缓动自己写 easeOut 之类的函数）。
+3. 画布：html,body{margin:0;overflow:hidden}，#stage 占满 100vw×100vh，横屏构图，
+   所有元素用 vh/vw 单位（截图是 1920×1080，但预览会缩小）。
+4. 字体栈："Helvetica Neue",Helvetica,Arial,-apple-system,"PingFang SC","Noto Sans SC",sans-serif
+5. 中文文案保持简洁（每屏 ≤3 行主文案），文字层级：巨型标题 > 蓝色副标 > 小标签。
+6. 结尾停在完整构图上（seek(duration) 是最有信息量的帧），不要循环闪烁。
+
+设计语言（vLLM 官方横屏风）：白底 #F7F8FA、墨字 #15171C、品牌蓝 #30A2FF（结构/强调）、
+琥珀 #FDB515（每屏最多一处高亮）、浅灰 #E4E9F0（未点亮的格子/分隔）。
+允许的动效词汇：网格逐格组装/消散、巨型字裁切显形（clip-path）、数字滚动（tabular-nums）、
+细线展开、要素逐条滑入、进度刻度逐根立起。
+
+只输出 HTML 代码（可以包在 ```html 围栏里），不要解释。"""
+
+
+def _fx_extract_html(text):
+    """从模型输出里抠出 HTML：剥 ```html 围栏；校验契约标记。"""
+    s = str(text or "")
+    m = re.search(r"```(?:html)?\s*(<!doctype.*?</html>)\s*```", s,
+                  re.IGNORECASE | re.DOTALL)
+    if m:
+        s = m.group(1)
+    s = s.strip()
+    if "<html" not in s.lower():
+        raise ValueError("输出里没有 <html>（模型没给 HTML）")
+    if "window.__fx" not in s or ".seek" not in s.replace("seek(t)", ".seek"):
+        if "window.__fx" not in s:
+            raise ValueError("输出缺 window.__fx 契约（缺 seek(t) 入口）")
+    return s
+
+
+def _llm_complete(sys_prompt, user_prompt, timeout=90, max_tokens=6000):
+    """通用 LLM 调用（复用 _llm_cfg 的配置链），返回文本；未配置/失败抛异常。"""
+    cfg = _llm_cfg()
+    if not cfg:
+        raise RuntimeError("LLM 未配置：设 SV_LLM_BASE_URL/SV_LLM_API_KEY/SV_LLM_MODEL，"
+                           "或写 media/llm.json；也可以直接用模板生成")
+    base = cfg["base_url"].rstrip("/")
+    url = base + ("/chat/completions" if re.search(r"/v\d+[a-z]*$", base)
+                  else "/v1/chat/completions")
+    payload = {"model": cfg.get("model") or "default", "temperature": 0.4,
+               "max_tokens": max_tokens,
+               "messages": [{"role": "system", "content": sys_prompt},
+                            {"role": "user", "content": user_prompt}]}
+    req = urllib.request.Request(
+        url, data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json",
+                 "Authorization": "Bearer " + str(cfg.get("api_key") or "")})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+    return ((data.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
+
+
+def _fx_deck_set(slug, shot, kind="fx"):
+    """把某镜头的 deck kind 设为 fx（保留其他 deck 字段），失效预览缓存。"""
+    path = os.path.join(EX, f"{slug}.content.json")
+    if not os.path.exists(path):
+        raise FileNotFoundError(f"没有项目 {slug}")
+    cfg = json.load(open(path, encoding="utf-8"))
+    ids = {str(s.get("id")) for s in (cfg.get("shots") or [])}
+    if shot not in ids:
+        raise ValueError(f"项目 {slug} 没有镜头 {shot}")
+    deck = cfg.setdefault("deck", {})
+    cur = deck.get(shot) or {}
+    cur["kind"] = kind
+    deck[shot] = cur
+    json.dump(cfg, open(path, "w", encoding="utf-8"), ensure_ascii=False, indent=2)
+    PV.invalidate(slug)
+    return cur
+
+
+def _fx_build(slug, shot, template, params):
+    """按模板+参数生成 examples/fx/<slug>/<shot>.html 并接进时间线。"""
+    from shortvideo import htmlfx
+    out = htmlfx.fx_file(f"{slug}.content.json", shot)
+    htmlfx.gen_html(str(template), params or {}, out)
+    _fx_deck_set(slug, shot, "fx")
+    return {"ok": True, "file": out, "template": template}
+
+
+def _fx_ai(slug, shot, brief, dur=None):
+    """LLM 生成 fx.html（契约 prompt），生成后立即截一帧冒烟，失败如实报错。"""
+    from shortvideo import htmlfx
+    path = os.path.join(EX, f"{slug}.content.json")
+    cfg = json.load(open(path, encoding="utf-8")) if os.path.exists(path) else {}
+    narr = ""
+    for s in (cfg.get("shots") or []):
+        if str(s.get("id")) == str(shot):
+            narr = str(s.get("narration") or "")
+            break
+    user = (f"动效需求：{brief}\n"
+            f"镜头口播（文案可提取关键词上画面）：{narr or '（无）'}\n"
+            f"镜头时长约 {float(dur or 6.0):.1f} 秒，页面 duration 请设成它的 1.1 倍左右。")
+    text = _llm_complete(_FX_SYS_PROMPT, user)
+    html = _fx_extract_html(text)
+    out = os.path.join(EX, "fx", slug, f"{shot}.html")
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    open(out, "w", encoding="utf-8").write(html)
+    # 冒烟：截 t=0.2 一帧。契约坏了在这里就报，别等导出才发现。
+    if not htmlfx.chrome_available():
+        raise RuntimeError("找不到 Chrome/Chromium，无法截帧（可设 SV_CHROME）")
+    cache = htmlfx.cache_dir(f"{slug}.content.json", shot)
+    os.makedirs(cache, exist_ok=True)
+    htmlfx.render_single(out, cache, 0.2,
+                         *(cfg.get("size") or [1920, 1080]))
+    _fx_deck_set(slug, shot, "fx")
+    return {"ok": True, "file": out, "via": "llm"}
+
+
+def _fx_preview_png(slug, shot, t):
+    """fx 镜头单帧预览（磁盘缓存：html mtime + 量化 t 做键）。"""
+    from shortvideo import htmlfx
+    html_path = htmlfx.fx_file(f"{slug}.content.json", shot)
+    if not os.path.exists(html_path):
+        raise FileNotFoundError(f"{shot} 还没有 fx 页面：先在动效面板生成")
+    cfg_path = os.path.join(EX, f"{slug}.content.json")
+    size = [1920, 1080]
+    if os.path.exists(cfg_path):
+        size = (json.load(open(cfg_path, encoding="utf-8")).get("size")
+                or [1920, 1080])[:2]
+    tq = round(float(t) * 10) / 10.0
+    cache = htmlfx.cache_dir(f"{slug}.content.json", shot)
+    os.makedirs(cache, exist_ok=True)
+    key = "".join(c for c in f"prev_{shot}_{tq:.1f}" if c.isalnum() or c in "-_.")[:64]
+    out = os.path.join(cache, key + ".png")
+    if not (os.path.exists(out) and os.path.getmtime(out) >= os.path.getmtime(html_path)):
+        tmp = htmlfx.render_single(html_path, cache, tq, int(size[0]), int(size[1]))
+        shutil.move(tmp, out)
+    return open(out, "rb").read()
+
+
+
+# ---------------------------------------------------------------- 素材工坊（视频工作站）
+# 前期站的身份是「产素材」：htmlfx（HTML/CSS 动效）在这里生成独立的视频素材片段，
+# 渲染成 mp4 后直接注册进素材池，供视频工作台「剪辑」页串排引用。
+
+def _material_dir():
+    d = os.path.join(EX, "fx", "_library")
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
+def _material_safe_name(name, fallback="material"):
+    base = re.sub(r'[\\/:*?"<>|\s]+', "-", str(name or "").strip()).strip("-")
+    return (base or fallback)[:40]
+
+
+def _material_make(body):
+    """生成一条素材的 fx.html。mode=template（模板+参数）或 ai（一句话 brief）。"""
+    from shortvideo import htmlfx
+    portrait = body.get("orientation") == "portrait"
+    w, h = ((1080, 1920) if portrait else (1920, 1080))
+    stamp = time.strftime("%H%M%S")
+    stem = f"{_material_safe_name(body.get('name'), 'material')}-{stamp}"
+    html_path = os.path.join(_material_dir(), stem + ".html")
+    if body.get("mode") == "ai":
+        brief = str(body.get("brief") or "").strip()
+        if not brief:
+            raise ValueError("AI 模式要一句话描述画面")
+        orient = "竖屏 1080×1920" if portrait else "横屏 1920×1080"
+        user = (f"动效需求：{brief}\n画幅：{orient}。"
+                f"页面 duration 设 {float(body.get('dur') or 6):.1f} 秒左右。")
+        html = _fx_extract_html(_llm_complete(_FX_SYS_PROMPT, user))
+        open(html_path, "w", encoding="utf-8").write(html)
+    else:
+        htmlfx.gen_html(str(body.get("template") or ""), body.get("params") or {}, html_path)
+    return {"html": html_path, "name": stem, "w": w, "h": h}
+
+
+def _material_guard(html_path):
+    """素材页必须在素材库里（防任意文件读）。"""
+    p = os.path.abspath(str(html_path or ""))
+    if not p.startswith(os.path.abspath(_material_dir()) + os.sep):
+        raise ValueError("html 不在素材库内")
+    if not os.path.exists(p):
+        raise FileNotFoundError("素材页不存在（可能被清理）")
+    return p
+
+
+
+def _material_frame(html_path, t, w, fh):
+    """素材单帧预览（dpr1 jpeg，按 html mtime 落盘缓存到素材库 .frames/——
+    向导里每张镜卡都是一次帧请求，没缓存就是每次刷新 N 次 Chrome 截屏）。"""
+    from shortvideo import htmlfx
+    p = _material_guard(html_path)
+    cache = os.path.join(_material_dir(), ".frames")
+    os.makedirs(cache, exist_ok=True)
+    tq = round(float(t) * 10) / 10.0
+    key = hashlib.md5(f"{p}|{tq:.1f}|{int(w)}x{int(fh)}".encode()).hexdigest()[:32]
+    out = os.path.join(cache, key + ".jpg")
+    if not (os.path.exists(out) and os.path.getmtime(out) >= os.path.getmtime(p)):
+        tmp = htmlfx.render_single(p, cache, tq, int(w), int(fh), jpeg=True)
+        shutil.move(tmp, out)
+    return out
+
+
+def _material_render(body):
+    """把素材页渲染成独立 mp4（静音），注册进素材池。"""
+    from shortvideo import htmlfx
+    html_path = _material_guard(body.get("html"))
+    portrait = body.get("orientation") == "portrait"
+    w, h = ((1080, 1920) if portrait else (1920, 1080))
+    dur = max(2.0, min(float(body.get("dur") or 6.0), 20.0))
+    fps = 30
+    name = _material_safe_name(body.get("name") or
+                               os.path.splitext(os.path.basename(html_path))[0],
+                               "material")
+    frames = os.path.join(_material_dir(), ".render-tmp")
+    shutil.rmtree(frames, ignore_errors=True)
+    os.makedirs(frames, exist_ok=True)
+    info = htmlfx.render_frames(html_path, frames, w, h, fps,
+                                t1=min(htmlfx.read_duration(html_path), dur),
+                                dpr=2 if w <= 1920 else 1, log=lambda s: None)
+    ff = _ffmpeg_exe()
+    tmp = os.path.join(frames, "out.mp4")
+    # dpr=2 超采样帧是物理 2× 分辨率：编码时缩回目标尺寸（否则成片 2160×3840）
+    subprocess.run([ff, "-y", "-loglevel", "error",
+                    "-framerate", str(fps),
+                    "-i", os.path.join(frames, "f_%04d.png"),
+                    "-vf", f"scale={w}:{h}",
+                    "-c:v", "libx264", "-preset", "medium", "-crf", "18",
+                    "-pix_fmt", "yuv420p", "-movflags", "+faststart", tmp],
+                   check=True, timeout=900)
+    meta = _media_register(tmp, f"{name}.mp4")
+    meta["made_by"] = "htmlfx"
+    json.dump(meta, open(os.path.join(MEDIA_FILES, meta["id"] + ".json"),
+                         "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+    shutil.rmtree(frames, ignore_errors=True)
+    return {"media": meta, "frames": info["frames"], "w": w, "h": h}
+
+
+# ---------------------------------------------------------------- 素材向导（分阶段生成）
+# 目标（一句话/链接/模板）→ 剧本（自动通过，可回改）→ 逐镜 HTML → 后台渲染成片。
+# 每一步的产物都落在草稿目录（examples/fx/_library/.drafts/），关页回来接着做。
+# 分时复用：前端主区域同一时刻只显示一个阶段，这里只管状态机。
+
+_WIZ_SYS = """你是短视频分镜编剧。根据用户目标写一条竖屏科普素材的分镜脚本。
+输出 JSON 数组，2~4 个元素，每个元素形如：
+  {"text": "画面主文案，中文，不超过18字", "note": "画面怎么动，一句话，给动效生成器看", "dur": 4}
+要求：
+- 第 1 镜是钩子（问句 / 反常识 / 大数字），最后一镜落结论或行动点
+- 每镜 dur 取 2~6 秒，全部加起来不超过 15 秒
+- 只输出 JSON 数组，不要解释，不要把数组包进对象"""
+
+
+def _wizard_dir():
+    d = os.path.join(_material_dir(), ".drafts")
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
+def _wizard_prune(keep=30):
+    """草稿超过 keep 份时删最旧的（含产物目录）。"""
+    items = []
+    for f in os.listdir(_wizard_dir()):
+        if f.endswith(".json"):
+            p = os.path.join(_wizard_dir(), f)
+            items.append((os.path.getmtime(p), f[:-5]))
+    items.sort()
+    for _, did in items[:-keep] if len(items) > keep else []:
+        shutil.rmtree(os.path.join(_wizard_dir(), did), ignore_errors=True)
+        try:
+            os.unlink(os.path.join(_wizard_dir(), did + ".json"))
+        except OSError:
+            pass
+
+
+def _wizard_new_id():
+    d = _wizard_dir()
+    for i in range(26):
+        did = "w" + time.strftime("%H%M%S") + ("" if i == 0 else chr(96 + i))
+        if not os.path.exists(os.path.join(d, did + ".json")):
+            return did
+    return "w" + time.strftime("%H%M%S") + str(int(time.time()) % 10000)
+
+
+def _wizard_path(did):
+    did = re.sub(r"[^w0-9a-z]", "", str(did or ""))[:24]
+    if not did:
+        raise ValueError("缺草稿 id")
+    return os.path.join(_wizard_dir(), did + ".json")
+
+
+def _wizard_load(did):
+    p = _wizard_path(did)
+    if not os.path.isfile(p):
+        raise FileNotFoundError("草稿不存在（可能已被清理），点「重新开始」再来一条")
+    return json.load(open(p, encoding="utf-8"))
+
+
+def _wizard_save(d):
+    d["updated"] = time.strftime("%Y-%m-%d %H:%M:%S")
+    json.dump(d, open(_wizard_path(d["id"]), "w", encoding="utf-8"),
+              ensure_ascii=False, indent=1)
+
+
+def _wizard_view(d):
+    """给前端的草稿视图：字段收敛；html 给绝对路径（帧端点按它鉴权回传）。"""
+    dd = os.path.join(_wizard_dir(), d["id"])
+    return {
+        "id": d["id"], "mode": d.get("mode"), "goal": d.get("goal"),
+        "url": d.get("url"), "link_title": d.get("link_title"),
+        "orientation": d.get("orientation"), "name": d.get("name"),
+        "shots": [{"i": s["i"], "text": s.get("text"), "dur": s.get("dur"),
+                   "note": s.get("note"),
+                   "html": os.path.join(dd, s["html"]) if s.get("html") else None,
+                   "state": s.get("state")} for s in (d.get("shots") or [])],
+        "media": d.get("media"),
+        "style": d.get("style"),
+        "refimg": os.path.join(dd, "ref.png") if os.path.isfile(os.path.join(dd, "ref.png")) else None,
+    }
+
+
+def _fetch_page_text(url, cap=6000):
+    """抓网页正文：去 script/style/标签，收标题和正文文本（截前 cap 字）。"""
+    u = urllib.parse.urlparse(str(url or ""))
+    if u.scheme not in ("http", "https") or not u.netloc:
+        raise ValueError("要一个 http(s) 链接")
+    req = urllib.request.Request(url, headers={
+        "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
+                      "AppleWebKit/537.36 dsh-shortvideo-wizard",
+        "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.5"})
+    with urllib.request.urlopen(req, timeout=20) as r:
+        raw = r.read(400_000)
+        ctype = (r.headers.get("Content-Type") or "").lower()
+    m = re.search(r"charset=([\w-]+)", ctype)
+    enc = m.group(1) if m else "utf-8"
+    try:
+        html = raw.decode(enc, "replace")
+    except LookupError:
+        html = raw.decode("utf-8", "replace")
+    tm = re.search(r"<title[^>]*>(.*?)</title>", html, re.S | re.I)
+    title = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", tm.group(1))).strip()[:80] if tm else ""
+    html = re.sub(r"(?is)<(script|style|noscript|svg)[^>]*>.*?</\1>", " ", html)
+    text = re.sub(r"<[^>]+>", " ", html)
+    text = re.sub(r"&[a-z#0-9]+;", " ", text)
+    text = re.sub(r"\s+", " ", text).strip()
+    return title, text[:cap]
+
+
+def _wizard_script_shots(d):
+    """LLM 依目标（+链接正文）出分镜；未配置/解析失败都抛异常，前端如实显示。"""
+    src = d.get("goal") or ""
+    if d.get("link_title"):
+        src = f"标题：{d['link_title']}\n内容摘录：{(d.get('link_text') or '')[:2500]}"
+    user = f"目标：{src}\n画幅：竖屏 1080×1920。"
+    style = d.get("style") or {}
+    if style.get("prompt"):
+        user += f"\n风格基调（分镜的画面描述要遵守）：{style['prompt']}"
+    raw = _llm_complete(_WIZ_SYS, user, timeout=90, max_tokens=1500)
+    m = re.search(r"\[.*\]", raw, re.S)
+    arr = json.loads(m.group(0)) if m else json.loads(raw)
+    if not isinstance(arr, list):
+        raise ValueError("模型输出不是分镜数组（点「换剧本」再来一版）")
+    shots, total = [], 0.0
+    for it in arr[:4]:
+        if not isinstance(it, dict):
+            continue
+        text = str(it.get("text") or "").strip()[:40]
+        if not text:
+            continue
+        dur = max(2.0, min(float(it.get("dur") or 4), 6.0))
+        if total + dur > 16:
+            dur = max(2.0, 16 - total)
+        total += dur
+        shots.append({"i": len(shots), "text": text,
+                      "note": str(it.get("note") or "").strip()[:120],
+                      "dur": round(dur, 1), "html": None, "state": "none"})
+        if total >= 16:
+            break
+    if not shots:
+        raise ValueError("模型没给有效分镜（点「换剧本」再来一版）")
+    return shots
+
+
+def _wizard_shot_html(d, s):
+    """单镜 HTML（复用 fx 契约 prompt），写进草稿目录并按 seek(t) 契约截帧冒烟。"""
+    from shortvideo import htmlfx
+    portrait = d.get("orientation") == "portrait"
+    orient = ("竖屏 1080×1920，竖屏构图（上下留呼吸感，主文案居中偏上）"
+              if portrait else "横屏 1920×1080，横屏构图")
+    user = (f"动效需求：{(s.get('note') or s.get('text'))}\n"
+            f"画面主文案（可提取关键词上画面）：{s.get('text')}\n"
+            f"整条素材的目标：{(d.get('goal') or d.get('link_title') or '')[:200]}\n"
+            f"画幅：{orient}。页面 duration 设 {float(s.get('dur') or 4):.1f} 秒左右。")
+    style = d.get("style") or {}
+    if style.get("prompt"):
+        user += f"\n视觉风格（必须遵守）：{style['prompt']}"
+    html = _fx_extract_html(_llm_complete(_FX_SYS_PROMPT, user))
+    dd = os.path.join(_wizard_dir(), d["id"])
+    os.makedirs(dd, exist_ok=True)
+    fn = f"shot-{int(s['i'])}.html"
+    open(os.path.join(dd, fn), "w", encoding="utf-8").write(html)
+    if not htmlfx.chrome_available():
+        raise RuntimeError("找不到 Chrome/Chromium，无法截帧冒烟（可设 SV_CHROME）")
+    cache = os.path.join(dd, ".frames")
+    os.makedirs(cache, exist_ok=True)
+    w, h = ((1080, 1920) if portrait else (1920, 1080))
+    htmlfx.render_single(os.path.join(dd, fn), cache, 0.2, w, h)
+    return fn
+
+
+def _wizard_start(body):
+    """阶段①→②：建草稿。模板模式当场出第一镜；句子/链接/图片模式只存目标，剧本下一步生成。"""
+    import media_style
+    from shortvideo import htmlfx
+    mode = str(body.get("mode") or "sentence")
+    if mode not in ("sentence", "link", "template", "image"):
+        raise ValueError("mode 要是 sentence / link / template / image")
+    ori = body.get("orientation")
+    d = {"id": _wizard_new_id(), "mode": mode,
+         "orientation": "landscape" if ori == "landscape" else "portrait",
+         "name": _material_safe_name(body.get("name"), "")[:40],
+         "shots": [], "created": time.strftime("%Y-%m-%d %H:%M:%S")}
+    if mode == "template":
+        tpl = str(body.get("template") or "").strip()
+        if not tpl:
+            raise ValueError("先选一个模板")
+        params = body.get("params") or {}
+        d["goal"] = str(body.get("goal") or params.get("TITLE") or tpl).strip()[:200]
+        dd = os.path.join(_wizard_dir(), d["id"])
+        os.makedirs(dd, exist_ok=True)
+        fn = "shot-0.html"
+        htmlfx.gen_html(tpl, params, os.path.join(dd, fn))
+        try:
+            dur = float(params.get("DURATION") or 5)
+        except (TypeError, ValueError):
+            dur = 5.0
+        d["shots"] = [{"i": 0, "text": str(params.get("TITLE") or tpl)[:40],
+                       "note": f"模板 {tpl}",
+                       "dur": round(max(2.0, min(dur, 15.0)), 1),
+                       "html": fn, "state": "ready"}]
+    elif mode == "sentence":
+        goal = str(body.get("goal") or "").strip()
+        if not goal:
+            raise ValueError("写一句目标：这条素材要讲什么")
+        d["goal"] = goal[:300]
+    elif mode == "image":
+        # 图片参考：图存进草稿目录（ref.png），目标句可留空（按图风格出片）
+        raw = media_style.decode_image_b64(body.get("image"))
+        if len(raw) > 8_000_000:
+            raise ValueError("图片太大（>8MB），换一张小一点的")
+        goal = str(body.get("goal") or "").strip()
+        d["goal"] = goal[:300] or "按参考图的配色与气质，做一条同风格的短素材"
+        dd = os.path.join(_wizard_dir(), d["id"])
+        os.makedirs(dd, exist_ok=True)
+        try:
+            from PIL import Image
+            import io as _io
+            im = Image.open(_io.BytesIO(raw)).convert("RGB")
+            im.thumbnail((1280, 1280))
+            im.save(os.path.join(dd, "ref.png"), "PNG")
+        except ValueError:
+            raise
+        except Exception as e:  # noqa: BLE001
+            raise ValueError(f"参考图处理失败：{e}")
+    else:  # link
+        url = str(body.get("url") or "").strip()
+        if not url:
+            raise ValueError("贴一个链接")
+        title, text = _fetch_page_text(url)
+        if not text:
+            raise ValueError("这个页面抓不到正文——换一个链接，或用「一句话」模式")
+        d["url"] = url
+        d["link_title"] = title or url
+        d["goal"] = d["link_title"]
+        d["link_text"] = text
+    # 输入风格画像（前端已解析、可能被用户改过主题）：存进草稿，
+    # 分镜与单镜画面生成都会遵守。后端按主题+色板重建风格指令，不信前端的话术。
+    st_in = body.get("style")
+    if isinstance(st_in, dict) and st_in.get("theme"):
+        theme = str(st_in["theme"])
+        if theme in media_style.theme_keys():
+            palette = [str(c) for c in (st_in.get("palette") or [])[:6]
+                       if re.match(r"^#[0-9a-fA-F]{6}$", str(c))]
+            d["style"] = {"theme": theme,
+                          "palette": palette,
+                          "mood": str(st_in.get("mood") or "")[:60],
+                          "prompt": media_style.build_prompt(theme, palette,
+                                                             str(st_in.get("mood") or ""))}
+    _wizard_save(d)
+    _wizard_prune()
+    return d
+
+
+def _wizard_script(did):
+    d = _wizard_load(did)
+    if d.get("mode") == "template":
+        raise ValueError("模板模式没有剧本——想换内容就改参数重新开始一条")
+    shots = _wizard_script_shots(d)
+    dd = os.path.join(_wizard_dir(), d["id"])
+    for s in (d.get("shots") or []):  # 换剧本 = 旧镜头画面作废
+        if s.get("html"):
+            try:
+                os.unlink(os.path.join(dd, s["html"]))
+            except OSError:
+                pass
+    d["shots"] = shots
+    d["media"] = None
+    _wizard_save(d)
+    return d
+
+
+def _wizard_shot(did, body):
+    d = _wizard_load(did)
+    shots = d.get("shots") or []
+    try:
+        i = int(body.get("i"))
+    except (TypeError, ValueError):
+        raise ValueError("镜号 i 要是数字")
+    if not (0 <= i < len(shots)):
+        raise ValueError(f"没有第 {i + 1} 镜")
+    s = shots[i]
+    text = str(body.get("text") or "").strip()
+    if text and text != s.get("text"):
+        s["text"] = text[:40]
+        if s.get("html"):  # 改了镜本 → 画面过期，但不自动覆盖已确认的东西
+            s["state"] = "stale"
+    if body.get("gen"):
+        s["state"] = "gen"
+        _wizard_save(d)
+        try:
+            s["html"] = _wizard_shot_html(d, s)
+            s["state"] = "ready"
+        except Exception:
+            s["state"] = "error"
+            _wizard_save(d)
+            raise
+    _wizard_save(d)
+    return d
+
+
+def _wizard_render(did, body):
+    d = _wizard_load(did)
+    ready = [s for s in (d.get("shots") or [])
+             if s.get("state") == "ready" and s.get("html")]
+    if not ready:
+        raise ValueError("还没有就绪的镜头——先把画面生成出来")
+    if str(body.get("name") or "").strip():
+        d["name"] = _material_safe_name(body.get("name"), "")[:40]
+        _wizard_save(d)
+    return {"job": _start_job("wizard_render", d["id"],
+                              {"id": d["id"], "name": d.get("name")}),
+            "shots": len(ready)}
+
+
+def _wizard_render_job(jid, ex):
+    """后台渲染：逐镜出帧编码成段（同参数），concat 成一条 mp4，注册进素材池。"""
+    def log(msg):
+        with _JOBS_LOCK:
+            if jid in _JOBS:
+                _JOBS[jid]["log"].append(str(msg))
+
+    from shortvideo import htmlfx
+    d = _wizard_load(ex.get("id"))
+    shots = [s for s in (d.get("shots") or [])
+             if s.get("state") == "ready" and s.get("html")]
+    if not shots:
+        return False, "没有就绪的镜头——回「画面」把每一镜生成出来"
+    portrait = d.get("orientation") == "portrait"
+    w, h = ((1080, 1920) if portrait else (1920, 1080))
+    fps = 30
+    name = _material_safe_name(ex.get("name") or d.get("name") or
+                               d.get("goal") or d.get("link_title") or "material")
+    dd = os.path.join(_wizard_dir(), d["id"])
+    work = os.path.join(dd, "render")
+    shutil.rmtree(work, ignore_errors=True)
+    os.makedirs(work, exist_ok=True)
+    ff = _ffmpeg_exe()
+    segs, total = [], len(shots)
+    try:
+        for k, s in enumerate(shots, 1):
+            log(f"[{k}/{total}] 渲染第 {k} 镜（约 {s.get('dur')}s）…")
+            fdir = os.path.join(work, f"s{k}")
+            os.makedirs(fdir, exist_ok=True)
+            hp = os.path.join(dd, s["html"])
+            htmlfx.render_frames(hp, fdir, w, h, fps,
+                                 t1=min(htmlfx.read_duration(hp),
+                                        float(s.get("dur") or 5)),
+                                 dpr=2 if w <= 1920 else 1, log=lambda _s: None)
+            seg = os.path.join(fdir, "seg.mp4")
+            # dpr=2 超采样帧是物理 2× 分辨率：编码时缩回目标尺寸（否则成片 2160×3840）
+            subprocess.run([ff, "-y", "-loglevel", "error",
+                            "-framerate", str(fps),
+                            "-i", os.path.join(fdir, "f_%04d.png"),
+                            "-vf", f"scale={w}:{h}",
+                            "-c:v", "libx264", "-preset", "medium", "-crf", "18",
+                            "-pix_fmt", "yuv420p", seg],
+                           check=True, timeout=900)
+            segs.append(seg)
+        log(f"[{total}/{total}] 拼接成片…")
+        lst = os.path.join(work, "list.txt")
+        with open(lst, "w", encoding="utf-8") as f:
+            f.write("".join(f"file '{seg}'\n" for seg in segs))
+        final = os.path.join(work, "final.mp4")
+        subprocess.run([ff, "-y", "-loglevel", "error", "-f", "concat",
+                        "-safe", "0", "-i", lst, "-c", "copy", final],
+                       check=True, timeout=300)
+        meta = _media_register(final, f"{name}.mp4")
+        meta["made_by"] = "wizard"
+        meta["goal"] = (d.get("goal") or d.get("link_title") or "")[:200]
+        meta["draft"] = d["id"]
+        json.dump(meta, open(os.path.join(MEDIA_FILES, meta["id"] + ".json"),
+                             "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+        d["media"] = meta
+        _wizard_save(d)
+        return True, (f"成片完成 → {meta['name']}（{len(shots)} 镜 · {w}×{h}）"
+                      f"已进素材库，可下载或拖去粗剪台")
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def _detect_silences(path, t0, t1, min_sil=0.5):
+    """ffmpeg silencedetect 听一段里的静音窗口（返回源时间轴的 (start,end)）。"""
+    ff = _ffmpeg_exe()
+    dur = max(t1 - t0, 0.2)
+    # silencedetect 的结果走 INFO 日志：-v error 会把窗口全吞掉（实测踩过）
+    r = subprocess.run([ff, "-v", "info", "-ss", f"{t0:.3f}", "-t", f"{dur:.3f}",
+                        "-i", path, "-af", f"silencedetect=noise=-30dB:d={min_sil:.2f}",
+                        "-f", "null", "-"], capture_output=True, text=True, timeout=300)
+    wins, start = [], None
+    for m in re.finditer(r"silence_(start|end):\s*([\d.]+)", r.stderr or ""):
+        v = float(m.group(2))
+        if m.group(1) == "start":
+            start = v
+        else:  # 段头就是静音时不会有 start 事件，按 0 补
+            wins.append((round(t0 + (0.0 if start is None else start), 3), round(t0 + v, 3)))
+            start = None
+    if start is not None:  # 一直静到段尾
+        wins.append((round(t0 + start, 3), round(t1, 3)))
+    return wins
+
+
+def _run_silence_op(op, clips):
+    """对 op.targets 里的段跑静音检测（每条命令最多听 6 段、只听 >1s 的段）。"""
+    import media_nl
+    targets = [int(i) for i in (op.get("targets") or [])]
+    min_sil = float(op.get("min_sil") or 0.5)
+    wins = {}
+    calls = 0
+    for i in targets:
+        if calls >= 6 or not (0 <= i < len(clips)):
+            continue
+        c = clips[i]
+        if c["out"] - c["in"] < 1.0:
+            continue
+        src = _media_path(c.get("media"))
+        if not src:
+            continue
+        w = _detect_silences(src, c["in"], c["out"], min_sil=min_sil)
+        calls += 1
+        if w:
+            wins[i] = w
+    if op.get("op") == "split_silence":
+        n = media_nl.apply_silence(clips, wins)
+        if n:
+            return True, f"听出 {len(wins)} 段里的停顿，切出了 {n} 刀（每段之间都留了声音）。", clips
+        return False, ("这些段里没听到超过阈值的停顿——默认要静 0.5 秒以上，"
+                       "可以说「按停顿切开，停顿超过1秒」放宽。"), clips
+    reply = media_nl.apply_trim_silence(clips, wins, bool(op.get("head", True)),
+                                        bool(op.get("tail", True)))
+    return True, reply, clips
+
+
+def _import_latest(dirs):
+    """『导入下载里最新的视频』：扫目录按修改时间取最新的一个。"""
+    best = None
+    for d in dirs or []:
+        d = os.path.expanduser(str(d))
+        if not os.path.isdir(d):
+            continue
+        for f in os.listdir(d):
+            fp = os.path.join(d, f)
+            if os.path.isfile(fp) and os.path.splitext(f)[1].lower() in VIDEO_EXTS:
+                mt = os.path.getmtime(fp)
+                if best is None or mt > best[0]:
+                    best = (mt, fp, f)
+    if not best:
+        return [], ["没有找到视频文件"]
+    try:
+        return [_media_register(best[1], best[2])], []
+    except Exception as e:  # noqa: BLE001
+        return [], [f"{best[2]}（{e}）"]
+
+
+def _exec_import(op, r):
+    """导入 op（含 latest 变体）。返回是否动了素材池。"""
+    if op.get("latest"):
+        added, missing = _import_latest(op.get("scan_dirs"))
+    else:
+        added, missing = _import_paths(op.get("paths"), op.get("scan_dirs"))
+    parts = []
+    if added:
+        parts.append("已导入 " + "、".join(
+            f"{m.get('name')}（{_fmt_sec(m.get('dur') or 0)}s）" for m in added))
+        r["ok"] = True
+        r["media_dirty"] = True
+    if missing:
+        parts.append("没找到：" + "、".join(missing))
+    if parts:
+        r["reply"] = "；".join(parts) + "。"
+    elif not r["ok"]:
+        r["reply"] = "导入失败：路径一个都没落下来。"
+    if op.get("append") and added:
+        cur = _tl_load().get("clips") or []
+        for m in added:
+            cur.append({"id": _next_clip_id(cur), "media": m["id"], "in": 0.0,
+                        "out": round(float(m.get("dur") or 0), 3)})
+        r["clips"] = cur
+        r["reply"] += "顺手拼上了时间线。"
+    return bool(added)
+
+
+def _generate_job(jid, slug, req):
+    """一句话需求 → brief → 脚本 → 渲染成片。LLM 没配置时按句切分（draft 会自动补齐结构）。"""
+    def log(msg):
+        with _JOBS_LOCK:
+            if jid in _JOBS:
+                _JOBS[jid]["log"].append(str(msg))
+
+    lines = [x.strip() for x in re.split(r"[。！？；\n]", req) if x.strip()]
+    if len(lines) < 3:
+        log("台词不足三句，试着让 AI 扩写……")
+        got = _llm_draft_lines(req)
+        if got:
+            lines = got
+            log("AI 已把需求扩成 %d 句台词。" % len(lines))
+    if len(lines) < 1:
+        return False, "需求太空了——至少给一句话，或三句台词。"
+    title = lines[0][:20]
+    d = os.path.join(OUT, slug)
+    os.makedirs(d, exist_ok=True)
+    brief = {"title": title, "lines": lines, "kicker": "硬核科普",
+             "theme": "midnight", "voice": {"preset": "yunxi"},
+             "short": len(lines) <= 4, "at": time.strftime("%Y-%m-%d %H:%M:%S")}
+    json.dump(brief, open(os.path.join(d, "brief.json"), "w", encoding="utf-8"),
+              ensure_ascii=False, indent=1)
+    log("[1/2] 写脚本（五段式结构）……")
+    content = os.path.join(EX, f"{slug}.content.json")
+    ok, tail = _run_stage(slug, "script", jid=jid)
+    if not ok:
+        return False, "脚本工序失败：" + tail[-300:]
+    log("[2/2] 渲染成片（TTS + 逐帧 + 编码）……")
+    ok, tail = _run_stage(slug, "render", jid=jid)
+    if not ok:
+        return False, "渲染失败：" + tail[-300:]
+    mp4 = os.path.join(d, f"{slug}.mp4")
+    log(f"成片就绪：/files/{slug}/{slug}.mp4（{os.path.getsize(mp4) // 1024} KB）")
+    return True, f"成片就绪 → {slug}"
+
+
+def _media_nl_apply(text):
+    """自然语言指令：规则解析优先；规则没接住再走 LLM 桥（配了才启用）。
+    返回值永远带 reply，动了时间线带 clips，动了素材池带 media_dirty。"""
+    import media_nl
+    metas = [{"id": m["id"], "name": m.get("name"), "dur": m.get("dur") or 0}
+             for m in _media_all()]
+    tl = _tl_load()
+    clips = list(tl.get("clips") or [])
+    total = sum(float(c.get("out") or 0) - float(c.get("in") or 0) for c in clips)
+    ctx = {"clips": clips, "media": metas, "sel": int(tl.get("sel") or 0),
+           "playhead": float(tl.get("playhead") or 0), "total": total}
+
+    r = media_nl.parse(text, ctx)
+    via = "rule"
+
+    for op in r.pop("ops", []) or []:
+        kind = op.get("op")
+        if kind == "import":
+            _exec_import(op, r)
+        elif kind in ("split_silence", "trim_silence"):
+            ok2, reply2, clips2 = _run_silence_op(op, clips)
+            r["ok"] = ok2
+            r["reply"] = reply2
+            if ok2:
+                clips = clips2
+                r["clips"] = clips
+
+    # 规则没接住 → LLM 桥（LLM 只做一件事：把话翻成上面那套 op 词汇表，
+    # 翻完仍走同一套执行器与校验；翻不出/出错就如实回退，绝不猜动作。）
+    if not r.get("ok"):
+        cfg = _llm_cfg()
+        if cfg:
+            try:
+                desc = media_nl._seg_summary(clips, metas, ctx["sel"], ctx["playhead"])
+                ops = media_nl.llm_to_ops(text, desc, cfg)
+                if not ops:
+                    r["reply"] += "\n（LLM 桥也没听懂这句话，返回了空操作。）"
+                else:
+                    sil = [o for o in ops if o.get("op") in ("split_silence", "trim_silence")]
+                    rest = [o for o in ops if o.get("op") not in ("split_silence", "trim_silence")]
+                    parts = []
+                    ok_any = False
+                    for op in sil:
+                        ok2, reply2, clips = _run_silence_op(op, clips)
+                        parts.append(reply2)
+                        ok_any = ok_any or ok2
+                    if rest:
+                        r2 = media_nl.apply_ops(rest, clips, metas, ctx["sel"], ctx["playhead"])
+                        ok_any = ok_any or r2.get("ok")
+                        if r2.get("reply"):
+                            parts.append(r2["reply"])
+                        if isinstance(r2.get("clips"), list):
+                            clips = r2["clips"]
+                        for a in r2.get("actions") or []:
+                            r.setdefault("actions", []).append(a)
+                    r = {"ok": ok_any, "reply": "\n".join(parts),
+                         "clips": clips if ok_any else None,
+                         "actions": r.get("actions") or [], "via": "llm"}
+                    if ok_any:
+                        r["reply"] += "\n（这句由 LLM 桥翻译成标准操作后执行。）"
+            except Exception as e:  # noqa: BLE001
+                r["reply"] = (r["reply"] + "\n" if r["reply"] else "") + \
+                    f"（LLM 桥不可用：{e}；当前仍是纯规则模式。）"
+
+    if isinstance(r.get("clips"), list):
+        _tl_save(r["clips"])
+    return r
+
+
+def _next_clip_id(clips):
+    ids = {c.get("id") for c in clips}
+    k = 1
+    while f"c{k}" in ids:
+        k += 1
+    return f"c{k}"
+
+
+def _parse_multipart(headers, body):
+    """multipart/form-data → [(filename, bytes)]。cgi 在 3.13 被移除，用 email 模块顶上。"""
+    import email.parser
+    import email.policy
+    ctype = headers.get("Content-Type", "")
+    if "boundary=" not in ctype:
+        return []
+    msg = email.parser.BytesParser(policy=email.policy.default).parsebytes(
+        b"Content-Type: " + ctype.encode("utf-8", "replace") +
+        b"\r\nMIME-Version: 1.0\r\n\r\n" + body)
+    out = []
+    for part in (msg.iter_parts() if hasattr(msg, "iter_parts") else []):
+        fn = part.get_filename()
+        if fn:
+            out.append((fn, part.get_payload(decode=True) or b""))
+    return out
+
+
+def _serve_with_range(handler, path, ctype, download=None):
+    """带 Range 的文件服务：<video> 拖进度条必需。
+    download 给文件名时附 Content-Disposition: attachment（中文走 RFC 5987），
+    浏览器就会落盘而不是内联播放——素材库「下载」走这条路。"""
+    size = os.path.getsize(path)
+    start, end, code = 0, size - 1, 200
+    m = re.match(r"bytes=(\d*)-(\d*)", (handler.headers.get("Range") or "").strip())
+    if m and (m.group(1) or m.group(2)):
+        if m.group(1):
+            start = int(m.group(1))
+            end = int(m.group(2)) if m.group(2) else size - 1
+        else:
+            start = max(0, size - int(m.group(2)))
+        end = min(end, size - 1)
+        if start > end or start >= size:
+            handler.send_response(416)
+            handler.send_header("Content-Range", f"bytes */{size}")
+            handler.end_headers()
+            return
+        code = 206
+    n = end - start + 1
+    handler.send_response(code)
+    handler.send_header("Content-Type", ctype)
+    handler.send_header("Content-Length", str(n))
+    handler.send_header("Accept-Ranges", "bytes")
+    if code == 206:
+        handler.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+    if download:
+        # HTTP 头只能 latin-1：filename= 兜底名必须纯 ASCII（非 ASCII 丢成 _，
+        # 真名走 filename*（RFC 5987），Chrome/Safari/Firefox 都认它。
+        # 之前直接放中文文件名 → UnicodeEncodeError → 整个响应崩掉。
+        safe = re.sub(r'[\\/:*?"<>|\r\n]', "_", str(download))
+        safe = safe.encode("ascii", "ignore").decode() or "download"
+        quoted = urllib.parse.quote(str(download))
+        handler.send_header(
+            "Content-Disposition",
+            f'attachment; filename="{safe}"; filename*=UTF-8\'\'{quoted}')
+    handler.end_headers()
+    with open(path, "rb") as f:
+        f.seek(start)
+        left = n
+        while left > 0:
+            chunk = f.read(min(1 << 20, left))
+            if not chunk:
+                break
+            try:
+                handler.wfile.write(chunk)
+            except (ConnectionAbortedError, BrokenPipeError):
+                return
+            left -= len(chunk)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -918,61 +2328,124 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(404, {"error": "not found"})
         ext = os.path.splitext(path)[1].lower()
         ctype = {".png": "image/png", ".mp4": "video/mp4", ".jpg": "image/jpeg",
-                 ".json": "application/json", ".html": "text/html; charset=utf-8"}.get(
-            ext, "application/octet-stream")
+                 ".webp": "image/webp", ".json": "application/json",
+                 ".html": "text/html; charset=utf-8"}.get(ext, "application/octet-stream")
         size = os.path.getsize(path)
-        rng = self.headers.get("Range")
-        if rng and ext == ".mp4":          # <video> 需要 Range 才能拖动
-            m = re.match(r"bytes=(\d+)-(\d*)", rng)
-            if m:
+        start, end, code = 0, size - 1, 200
+        rng = self.headers.get("Range") if ext in (".mp4", ".webm") else None
+        m = re.match(r"bytes=(\d*)-(\d*)", (rng or "").strip())
+        if m and (m.group(1) or m.group(2)):
+            if m.group(1):
                 start = int(m.group(1))
                 end = int(m.group(2)) if m.group(2) else size - 1
-                end = min(end, size - 1)
-                with open(path, "rb") as f:
-                    f.seek(start)
-                    data = f.read(end - start + 1)
-                self.send_response(206)
-                self.send_header("Content-Type", ctype)
-                self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
-                self.send_header("Accept-Ranges", "bytes")
-                self.send_header("Content-Length", str(len(data)))
+            else:                       # bytes=-N 后缀式
+                start = max(0, size - int(m.group(2)))
+            end = min(end, size - 1)
+            if start > end or start >= size:
+                self.send_response(416)
+                self.send_header("Content-Range", f"bytes */{size}")
                 self.end_headers()
-                self.wfile.write(data)
                 return
-        with open(path, "rb") as f:
-            data = f.read()
-        self.send_response(200)
+            code = 206
+        self.send_response(code)
         self.send_header("Content-Type", ctype)
         self.send_header("Accept-Ranges", "bytes")
-        self.send_header("Content-Length", str(len(data)))
-        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(end - start + 1))
+        if code == 206:
+            self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+        else:
+            self.send_header("Cache-Control", "no-store")
         self.end_headers()
-        self.wfile.write(data)
+        if getattr(self, "_head", False):
+            return
+        with open(path, "rb") as f:
+            f.seek(start)
+            left = end - start + 1
+            while left > 0:
+                chunk = f.read(min(1 << 20, left))
+                if not chunk:
+                    break
+                try:
+                    self.wfile.write(chunk)
+                except (ConnectionAbortedError, BrokenPipeError):
+                    return
+                left -= len(chunk)
+
+    def do_HEAD(self):  # noqa: N802
+        self._head = True
+        try:
+            self.do_GET()
+        finally:
+            self._head = False
 
     def do_GET(self):  # noqa: N802
         u = urllib.parse.urlparse(self.path)
         q = urllib.parse.parse_qs(u.query)
         path = u.path
         if path in ("/", "/index.html"):
-            # 首页是片库（和剪辑台同一套视觉）；批量表格页在 /batch
-            return self._file(os.path.join(os.path.dirname(os.path.abspath(__file__)), "app", "library.html"))
-        if path == "/api/library":
-            items = [c for c in (_card(s) for s in _slug_list()) if c]
-            return self._send(200, {"items": items, "themes": _themes(),
-                                    "root": REPO})
-        if path == "/api/item":
-            return self._send(200, _detail(q.get("slug", [""])[0]) or {"error": "unknown"})
-        if path == "/api/theme-preview":
-            slug = q.get("slug", [""])[0]
-            theme = q.get("theme", ["porcelain"])[0]
+            # 分工路由：挂载头来自插件反代——/shortvideo（剪辑工作台）的根
+            # 落到项目选择页；/videowork（视频工作台）的根和裸 8099 直连
+            # （无挂载头）都进素材中心，保持历史行为。
+            if self.headers.get("x-sv-prefix") == "/shortvideo":
+                self.send_response(302)
+                self.send_header("Location", "/app/")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            # 入口即工作台：多视频上传 / 剪辑 / 导出 / 预览 / 自然语言（片库已移除）
+            return self._file(os.path.join(os.path.dirname(os.path.abspath(__file__)), "app", "media.html"))
+        if path in ("/app/media", "/app/media/"):
+            # README/文档里写的是 /app/media/，实际页面在 /app/media.html——
+            # 旧链接打过来直接 404 会让人以为功能没了，统一 302 收编。
+            self.send_response(302)
+            self.send_header("Location", "/app/media.html")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        if path == "/api/wizard/draft":
             try:
-                data = PV.theme_frame(slug, theme)
+                d = _wizard_load(q.get("id", [""])[0])
+                return self._send(200, {"draft": _wizard_view(d)})
+            except FileNotFoundError as e:
+                return self._send(404, {"error": str(e)})
             except Exception as e:  # noqa: BLE001
-                return self._send(500, {"error": f"{type(e).__name__}: {e}"})
+                return self._send(400, {"error": f"{type(e).__name__}: {e}"})
+        if path == "/api/material/frame":
+            try:
+                fp = _material_frame(q.get("h", [""])[0],
+                                     float(q.get("t", ["0.4"])[0]),
+                                     int(q.get("w", ["960"])[0]),
+                                     int(q.get("h2", ["540"])[0]))
+            except Exception as e:  # noqa: BLE001
+                return self._send(400, {"error": f"{type(e).__name__}: {e}"})
+            data = open(fp, "rb").read()
             self.send_response(200)
             self.send_header("Content-Type", "image/jpeg")
             self.send_header("Content-Length", str(len(data)))
-            self.send_header("Cache-Control", "public, max-age=600")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(data)
+            return
+        if path == "/api/cover":
+            slug = q.get("slug", [""])[0]
+            try:
+                w = max(120, min(int(q.get("w", ["260"])[0] or 260), 480))
+            except ValueError:
+                w = 260
+            cover = os.path.join(OUT, slug, "cover_short.png")
+            if not os.path.exists(cover):
+                return self._send(404, {"error": "no cover"})
+            cache = os.path.join(OUT, slug, f".cover_{w}.jpg")
+            if not (os.path.exists(cache) and os.path.getsize(cache) > 0):
+                from PIL import Image as _Img
+                with _Img.open(cover) as im:
+                    im.convert("RGB").resize((w, int(im.height * w / im.width)),
+                                             _Img.LANCZOS).save(cache, quality=86)
+            data = open(cache, "rb").read()
+            self.send_response(200)
+            self.send_header("Content-Type", "image/jpeg")
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "public, max-age=3600")
             self.end_headers()
             self.wfile.write(data)
             return
@@ -990,8 +2463,6 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(data)
             return
-        if path == "/api/templates":
-            return self._send(200, {"templates": _templates()})
         if path == "/api/deliver":
             return self._send(200, _deliver_info(q.get("slug", [""])[0]))
         if path == "/api/stage-status":
@@ -1020,6 +2491,29 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(data)
             return
+        if path == "/api/fx/templates":
+            from shortvideo import htmlfx
+            return self._send(200, {"templates": htmlfx.list_templates(),
+                                    "chrome": htmlfx.chrome_available(),
+                                    "llm": bool(_llm_cfg())})
+        if path == "/api/fx/preview":
+            slug = q.get("slug", [""])[0]
+            shot = q.get("shot", [""])[0]
+            try:
+                t = float(q.get("t", ["0.5"])[0])
+            except ValueError:
+                t = 0.5
+            try:
+                data = _fx_preview_png(slug, shot, t)
+            except Exception as e:  # noqa: BLE001
+                return self._send(500, {"error": f"{type(e).__name__}: {e}"})
+            self.send_response(200)
+            self.send_header("Content-Type", "image/png")
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(data)
+            return
         if path == "/api/brief":
             slug = q.get("slug", [""])[0]
             d = os.path.join(OUT, slug, "brief.json")
@@ -1041,10 +2535,157 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/job":
             j = _job(q.get("id", [""])[0])
             return self._send(200, j or {"status": "unknown"})
+        # ---- 视频工作台（上传视频）----
+        if path in ("/media", "/media/"):
+            path = "/app/media.html"
+        if path == "/api/renders":
+            rows = []
+            for f in os.listdir(OUT):
+                mp4 = os.path.join(OUT, f, f"{f}.mp4")
+                if os.path.isfile(mp4):
+                    try:
+                        rows.append({"slug": f, "title": _title_of(f),
+                                     "url": f"/files/{f}/{f}.mp4",
+                                     "size": os.path.getsize(mp4),
+                                     "mtime": int(os.path.getmtime(mp4))})
+                    except OSError:
+                        pass
+            rows.sort(key=lambda r: -r["mtime"])
+            return self._send(200, {"items": rows[:30]})
+        if path == "/api/latest":
+            best, bt = None, 0
+            for f in os.listdir(EX):
+                if f.endswith(".content.json"):
+                    mt = os.path.getmtime(os.path.join(EX, f))
+                    if mt > bt:
+                        best, bt = f[:-len(".content.json")], mt
+            return self._send(200, {"slug": best})
+        if path == "/api/media/list":
+            tl = _tl_load()
+            cfg = _llm_cfg()
+            return self._send(200, {"media": _media_all(), "timeline": tl,
+                                    "exports": _media_exports(),
+                                    "folders": _folders_all(),
+                                    "project": _proj_name(tl),
+                                    "projects": _proj_list(),
+                                    "llm": bool(cfg),
+                                    "llm_model": (cfg or {}).get("model") or ""})
+        if path == "/api/media/file":
+            mid = q.get("id", [""])[0]
+            fp = _media_path(mid)
+            if not fp:
+                return self._send(404, {"error": "unknown media"})
+            dl = (q.get("dl", [""])[0] or "").lower() in ("1", "true", "yes")
+            name = ""
+            if dl:  # 下载用素材名（用户重命名过的），不是 mN.ext
+                name = (_media_get(mid) or {}).get("name") or os.path.basename(fp)
+            return _serve_with_range(self, fp, "video/mp4", download=name or None)
+        if path == "/api/media/export-file":
+            name = os.path.basename(q.get("name", [""])[0])
+            fp = os.path.join(MEDIA_EXPORTS, name)
+            if not name.endswith(".mp4") or not os.path.isfile(fp):
+                return self._send(404, {"error": "unknown export"})
+            return _serve_with_range(self, fp, "video/mp4")
+        if path == "/api/media/thumb":
+            fp = _media_thumb(q.get("id", [""])[0],
+                              float(q.get("t", ["0"])[0] or 0),
+                              int(q.get("w", ["160"])[0] or 160))
+            if not fp:
+                return self._send(404, {"error": "no thumb"})
+            data = open(fp, "rb").read()
+            self.send_response(200)
+            self.send_header("Content-Type", "image/jpeg")
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "public, max-age=86400")
+            self.end_headers()
+            self.wfile.write(data)
+            return
         if path == "/batch":
             path = "/app/batch.html"
         if path in ("/app", "/app/"):
-            path = "/app/editor.html"
+            # #hash 不发给服务端 → 客户端路由页（「剪辑工作台」落地页）：
+            # 有 hash = 直接进该项目剪辑台；无 hash = 项目封面墙。
+            # 深色版式与剪辑台同一套 token（接片场感）；封面走 /api/cover 缩略。
+            # 跳转目标必须写裸字面量 "/app/…"：代理会重写文本响应里引号紧跟的
+            # "/app/" 字面量；必须显式 text/html（_send 默认 json，会整页转义）。
+            return self._send(200, """<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>剪辑工作站 · 项目</title>
+<style>
+  :root{--bg:#0B0F18;--panel:#121826;--line:rgba(148,166,200,.16);
+        --ink:#E8EEF9;--dim:#93A0B8;--accent:#3DE8FF;--amber:#FFC22E}
+  *{box-sizing:border-box}
+  body{margin:0;color:var(--ink);
+       background:radial-gradient(120vw 60vh at 85% -10%, rgba(61,232,255,.07), transparent 60%),var(--bg);
+       font-family:-apple-system,"PingFang SC","Noto Sans SC","Helvetica Neue",sans-serif}
+  .wrap{max-width:1180px;margin:0 auto;padding:44px 28px 90px}
+  header{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;margin-bottom:26px;flex-wrap:wrap}
+  .chip{display:inline-block;font-size:11px;font-weight:800;letter-spacing:.12em;color:var(--accent);
+        border:1px solid rgba(61,232,255,.4);padding:5px 10px;border-radius:999px}
+  h1{font-size:24px;font-weight:800;margin:10px 0 6px;letter-spacing:-.01em}
+  .sub{font-size:13px;color:var(--dim);line-height:1.7}
+  .toMedia{font-size:12.5px;color:var(--dim);text-decoration:none;border:1px solid var(--line);
+           padding:9px 14px;border-radius:8px;white-space:nowrap}
+  .toMedia:hover{color:var(--ink);border-color:rgba(61,232,255,.5)}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:18px}
+  .card{display:block;text-decoration:none;color:inherit;background:var(--panel);
+        border:1px solid var(--line);border-radius:12px;overflow:hidden;
+        transition:transform .12s ease,border-color .12s ease}
+  .card:hover{transform:translateY(-2px);border-color:rgba(61,232,255,.55)}
+  .cov{aspect-ratio:3/4;background:#0e1420;position:relative}
+  .cov .ph{position:absolute;inset:0;display:grid;place-content:center;gap:4px;
+           color:#3A4557;font-size:11px;text-align:center}
+  .cov img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
+  .pc{padding:10px 12px 12px}
+  .t{font-size:13.5px;font-weight:700;line-height:1.45;height:2.9em;
+     display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  .m{margin-top:6px;font:11px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--dim)}
+  .tag{display:inline-block;margin-left:8px;font-size:10px;font-weight:800;letter-spacing:.08em;
+       color:var(--amber);border:1px solid rgba(255,194,46,.45);border-radius:5px;padding:2px 7px;
+       vertical-align:2px}
+  .empty{color:var(--dim);font-size:13px;padding:44px 0;line-height:2}
+  .empty a{color:var(--accent)}
+  @media (prefers-reduced-motion: reduce){.card{transition:none}}
+</style></head><body>
+<div class="wrap">
+  <header>
+    <div>
+      <span class="chip">后期 · 剪映式成片</span>
+      <h1>剪辑工作站</h1>
+      <div class="sub">选一个项目进入帧级剪辑 —— 多轨时间线 · fx 动效 · 配音 · 字幕 · 转场 · 2K/4K 导出</div>
+    </div>
+    <a class="toMedia" href="/app/media.html">前期素材 → 视频工作站</a>
+  </header>
+  <div id="list" class="grid"></div>
+  <div id="hint" class="empty" hidden>还没有项目。<a href="/app/media.html">去视频工作站上传素材</a>，或回对话里说一句选题，直接生成一条。</div>
+</div>
+<script>
+// 带 #slug 的深链直接进剪辑台。关键：从封面墙点项目是**同文档 hash 变化**
+// （/app/ → /app/#slug，页面不重载），只在加载时查一次 hash 会永远漏掉。
+function routeHash() {
+  const h = (location.hash || "").replace("#", "").trim();
+  if (!h) return false;
+  location.replace("/app/editor.html#" + encodeURIComponent(h));
+  return true;
+}
+if (!routeHash()) window.addEventListener("hashchange", routeHash);
+fetch("/api/projects").then(r => r.json()).then(d => {
+  const rows = d.projects || [];
+  const list = document.getElementById("list");
+  if (!rows.length) { document.getElementById("hint").hidden = false; return; }
+  list.innerHTML = rows.map(p => {
+    const noRender = !(p.stages && p.stages.render);
+    const tag = noRender ? '<span class="tag">未导出</span>' : "";
+    return `<a class="card" href="/app/#${encodeURIComponent(p.slug)}">` +
+      `<div class="cov"><span class="ph">封面未生成</span>` +
+      `<img loading="lazy" src="/api/cover?slug=${encodeURIComponent(p.slug)}&w=260" alt=""` +
+      ` onerror="this.remove()"></div>` +
+      `<div class="pc"><div class="t">${p.title}${tag}</div>` +
+      `<div class="m">${p.duration ? p.duration.toFixed ? p.duration.toFixed(1) + "s" : p.duration + "s" : "—"} · ${p.slug}</div></div></a>`;
+  }).join("");
+}).catch(() => { document.getElementById("list").innerHTML =
+  '<div class="empty">服务没响应，刷新重试。</div>'; });
+</script></body></html>""", "text/html; charset=utf-8")
         if path.startswith("/app/") or path == "/batch.html":
             fp = os.path.join(os.path.dirname(os.path.abspath(__file__)), path.lstrip("/"))
             if os.path.isfile(fp):
@@ -1071,11 +2712,358 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):  # noqa: N802
         u = urllib.parse.urlparse(self.path)
+        # 跨站写防护：浏览器发的表单/fetch 会带 Sec-Fetch-Site: cross-site，
+        # 恶意网页能借用户的本机端口发无预检 POST。curl/CLI 不带这个头，
+        # DSH 反代与隧道里是 same-origin，都不受影响。
+        sfs = (self.headers.get("Sec-Fetch-Site") or "").lower()
+        if sfs == "cross-site":
+            return self._send(403, {"error": "拒绝跨站请求"})
         n = int(self.headers.get("Content-Length") or 0)
-        try:
-            body = json.loads(self.rfile.read(n) or b"{}")
-        except Exception:  # noqa: BLE001
-            body = {}
+        raw = self.rfile.read(n or 0)
+        ctype = (self.headers.get("Content-Type") or "")
+        if ctype.startswith("multipart/"):
+            body = {"__files__": _parse_multipart(self.headers, raw)}
+        else:
+            try:
+                body = json.loads(raw or b"{}")
+            except Exception:  # noqa: BLE001
+                body = {}
+        # ---- 视频工作台（上传视频）----
+        if u.path == "/api/media/upload":
+            files = body.get("__files__") or []
+            if not files:
+                return self._send(400, {"error": "没有收到文件（要用 multipart/form-data，字段名 files）"})
+            added, failed = [], []
+            for fn, data in files:
+                if not data:
+                    failed.append(f"{fn}（空文件）")
+                    continue
+                tmp = os.path.join(MEDIA_FILES, ".upload-tmp")
+                with open(tmp, "wb") as f:
+                    f.write(data)
+                try:
+                    added.append(_media_register(tmp, fn))
+                except Exception as e:  # noqa: BLE001
+                    failed.append(f"{fn}（{e}）")
+                finally:
+                    try:
+                        os.unlink(tmp)
+                    except OSError:
+                        pass
+            return self._send(200, {"added": added, "failed": failed})
+        if u.path == "/api/media/import":
+            added, missing = _import_paths(body.get("paths"), body.get("scan_dirs"))
+            return self._send(200, {"added": added, "missing": missing})
+        if u.path == "/api/media/project":
+            clips = body.get("clips")
+            if not isinstance(clips, list):
+                return self._send(400, {"error": "clips 要是数组"})
+            clean = []
+            for c in clips:
+                if not _media_path(str(c.get("media") or "")):
+                    continue
+                cin, cout = float(c.get("in") or 0), float(c.get("out") or 0)
+                if cout - cin < 0.1:
+                    continue
+                clean.append({"id": str(c.get("id") or _next_clip_id(clean)),
+                              "media": str(c.get("media")),
+                              "in": round(cin, 3), "out": round(cout, 3)})
+            tl = _tl_save(clean, body.get("name"))
+            if body.get("playhead") is not None or body.get("sel") is not None:
+                with _TL_LOCK:
+                    cur = _tl_load()
+                    cur["playhead"] = float(body.get("playhead") or 0)
+                    cur["sel"] = int(body.get("sel") or 0)
+                    json.dump(cur, open(MEDIA_TL, "w", encoding="utf-8"),
+                              ensure_ascii=False, indent=1)
+            return self._send(200, {"ok": True, "timeline": _tl_load()})
+        if u.path == "/api/media/delete":
+            mid = str(body.get("id") or "")
+            fp = _media_path(mid)
+            if not fp:
+                return self._send(404, {"error": "unknown media"})
+            os.unlink(fp)
+            meta = os.path.join(MEDIA_FILES, mid + ".json")
+            if os.path.exists(meta):
+                os.unlink(meta)
+            for f in os.listdir(MEDIA_THUMBS):
+                if f.startswith(mid + "_"):
+                    try:
+                        os.unlink(os.path.join(MEDIA_THUMBS, f))
+                    except OSError:
+                        pass
+            tl = _tl_load()
+            kept = [c for c in (tl.get("clips") or []) if c.get("media") != mid]
+            _tl_save(kept)
+            return self._send(200, {"ok": True, "timeline": _tl_load(),
+                                    "media": _media_all()})
+        if u.path == "/api/media/rename":
+            # 只改元数据里的名字，不动 id 和文件本体——时间线按 id 引用，重命名不会断链。
+            mid = str(body.get("id") or "")
+            meta, fp = _media_get(mid), _media_path(mid)
+            if not meta or not fp:
+                return self._send(404, {"error": "unknown media"})
+            # 注意不能用 _safe_name 清洗——它对空串兜底成 "video.mp4"，空名就漏过去了
+            raw = re.sub(r'[\\/:*?"<>|\r\n]', "_", str(body.get("name") or "")).strip().strip(".")
+            if not raw:
+                return self._send(400, {"error": "名字不能为空"})
+            stem, ext = os.path.splitext(raw)
+            if ext.lower() not in VIDEO_EXTS:
+                stem = raw  # 输入没带合法视频扩展名 → 原样当名字，保留原扩展名
+                ext = meta.get("ext") or ".mp4"
+            meta["name"] = (stem.strip() or "素材") + ext.lower()
+            json.dump(meta, open(os.path.join(MEDIA_FILES, mid + ".json"), "w",
+                                 encoding="utf-8"), ensure_ascii=False, indent=1)
+            return self._send(200, {"ok": True, "media": _media_all()})
+        if u.path == "/api/media/reveal":
+            mid = str(body.get("id") or "")
+            fp = _media_path(mid)
+            if not fp:
+                return self._send(404, {"error": "unknown media"})
+            try:
+                if sys.platform == "darwin":
+                    subprocess.Popen(["open", "-R", fp])
+                elif os.name == "nt":
+                    subprocess.Popen(["explorer", "/select,", os.path.normpath(fp)])
+                else:
+                    subprocess.Popen(["xdg-open", os.path.dirname(fp)])
+            except Exception as e:  # noqa: BLE001
+                return self._send(500, {"error": f"打不开文件管理器：{e}"})
+            return self._send(200, {"ok": True})
+        if u.path == "/api/media/folder/create":
+            # 传 "旅行/2024/五一" 就自动补齐缺失的上级——嵌套路径一次建到位
+            p = _safe_folder_path(body.get("path"))
+            if not p:
+                return self._send(400, {"error": "文件夹名不能为空"})
+            paths = _folders_all()
+            acc = []
+            for seg in p.split("/"):
+                acc.append(seg)
+                cur = "/".join(acc)
+                if cur not in paths:
+                    paths.append(cur)
+            _folders_save(paths)
+            return self._send(200, {"ok": True, "folders": paths, "created": p})
+        if u.path == "/api/media/folder/rename":
+            p = _safe_folder_path(body.get("path"))
+            # 只改末级名字：new_name 里不允许再带 "/"（整棵子树跟着前缀走）
+            raw = re.sub(r'[\\/:*?"<>|\r\n]', "_", str(body.get("name") or "")).strip().strip(".")
+            if not p:
+                return self._send(400, {"error": "文件夹名不能为空"})
+            if not raw or "/" in raw:
+                return self._send(400, {"error": "新名字不能为空，且不能包含 /"})
+            paths = _folders_all()
+            if p not in paths:
+                return self._send(404, {"error": f"没有这个文件夹：{p}"})
+            parent = p.rsplit("/", 1)[0] if "/" in p else ""
+            new = f"{parent}/{raw}" if parent else raw
+            if new != p and new in paths:
+                return self._send(400, {"error": f"已存在同名文件夹：{new}"})
+            old_prefix = p + "/"
+            new_paths = []
+            for x in paths:
+                if x == p:
+                    new_paths.append(new)
+                elif x.startswith(old_prefix):  # 子文件夹整棵重定向
+                    new_paths.append(new + x[len(p):])
+                else:
+                    new_paths.append(x)
+            _folders_save(new_paths)
+            for m in _media_all():
+                f = m.get("folder") or ""
+                if f == p or f.startswith(old_prefix):
+                    _media_set_folder(m["id"], new + f[len(p):])
+            return self._send(200, {"ok": True, "folders": new_paths, "media": _media_all()})
+        if u.path == "/api/media/folder/delete":
+            p = _safe_folder_path(body.get("path"))
+            paths = _folders_all()
+            if p not in paths:
+                return self._send(404, {"error": f"没有这个文件夹：{p}"})
+            keep = [x for x in paths if x != p and not x.startswith(p + "/")]
+            _folders_save(keep)
+            prefix = p + "/"
+            for m in _media_all():
+                f = m.get("folder") or ""
+                if f == p or f.startswith(prefix):
+                    _media_set_folder(m["id"], "")  # 素材本身不删，移回未分类
+            return self._send(200, {"ok": True, "folders": keep, "media": _media_all()})
+        if u.path == "/api/media/move":
+            ids = body.get("ids")
+            if not isinstance(ids, list) or not ids:
+                return self._send(400, {"error": "ids 要是非空数组"})
+            p = _safe_folder_path(body.get("folder"))  # "" 合法 = 移回未分类
+            paths = _folders_all()
+            if p and p not in paths:
+                return self._send(404, {"error": f"没有这个文件夹：{p}"})
+            moved = 0
+            for mid in ids:
+                if _media_path(str(mid)):
+                    _media_set_folder(str(mid), p)
+                    moved += 1
+            return self._send(200, {"ok": True, "moved": moved, "media": _media_all()})
+        if u.path == "/api/media/export":
+            clips = body.get("clips")
+            if not isinstance(clips, list) or not clips:
+                clips = (_tl_load().get("clips") or [])
+            if not clips:
+                return self._send(400, {"error": "时间线是空的，没有可导出的内容"})
+            return self._send(200, {"job": _start_job("media_export", "media", {
+                "clips": clips, "name": body.get("name"), "preset": body.get("preset") or "xhs"})})
+        if u.path == "/api/media/project/save-as":
+            name = _safe_name(str(body.get("name") or "")).rstrip(".")
+            if not name:
+                return self._send(400, {"error": "工程名不能为空"})
+            tl = _tl_load()
+            data = _tl_save(tl.get("clips") or [], name)
+            return self._send(200, {"ok": True, "timeline": data,
+                                    "project": name, "projects": _proj_list()})
+        if u.path == "/api/media/project/open":
+            data = _tl_switch(body.get("name"))
+            if data is None:
+                return self._send(404, {"error": f"没有这个工程：{body.get('name')}"})
+            return self._send(200, {"ok": True, "timeline": data,
+                                    "project": data.get("name"),
+                                    "projects": _proj_list(),
+                                    "media": _media_all()})
+        if u.path == "/api/media/project/delete":
+            name = _safe_name(str(body.get("name") or "")).rstrip(".")
+            if name == _proj_name():
+                return self._send(400, {"error": "不能删除当前工程——先切到别的工程再删"})
+            fp = _proj_path(name)
+            if os.path.isfile(fp):
+                os.unlink(fp)
+            return self._send(200, {"ok": True, "projects": _proj_list()})
+        if u.path == "/api/media/undo":
+            data = _tl_undo()
+            if data is None:
+                return self._send(200, {"ok": False,
+                                        "reply": "没有更早的历史了（服务端只留最近 40 步，且重做仍在前端）。",
+                                        "timeline": _tl_load()})
+            return self._send(200, {"ok": True, "reply": "已回到上一步（服务端历史）。",
+                                    "timeline": data, "project": data.get("name")})
+        if u.path == "/api/generate":
+            req = str(body.get("req") or "").strip()
+            if not req:
+                return self._send(400, {"error": "先写需求：想生成什么视频？"})
+            title = re.sub(r"[。！？；]", "", req.split("。")[0] or req)[:20] or req[:20]
+            slug = _next_slug(title)
+            return self._send(200, {"job": _start_job("generate", slug, {"req": req}),
+                                    "slug": slug, "title": title})
+        if u.path == "/api/project/nl":
+            slug = str(body.get("slug") or "").strip()
+            text = str(body.get("text") or "").strip()
+            if not slug or not text:
+                return self._send(400, {"error": "slug/text 都要有"})
+            cfg = _load(slug)
+            if cfg is None:
+                return self._send(404, {"error": f"没有这个项目：{slug}"})
+            import project_nl
+            sel = int(body.get("sel") or 0)
+            ph = float(body.get("playhead") or 0)
+            r = project_nl.apply(text, cfg, sel=sel, playhead=ph)
+            if r.get("changed"):
+                content = os.path.join(EX, f"{slug}.content.json")
+                with open(content, "w", encoding="utf-8") as f:
+                    json.dump(cfg, f, ensure_ascii=False, indent=1)
+            return self._send(200, {"ok": r.get("ok", False), "reply": r.get("reply", ""),
+                                    "actions": r.get("actions") or [], "changed": r.get("changed", False),
+                                    "sel": r.get("sel")})
+        if u.path == "/api/media/nl":
+            text = str(body.get("text") or "").strip()
+            if not text:
+                return self._send(400, {"error": "说点什么吧"})
+            r = _media_nl_apply(text)
+            if r.get("media_dirty") or isinstance(r.get("clips"), list):
+                r["media"] = _media_all()
+                r["timeline"] = _tl_load()
+            return self._send(200, r)
+        if u.path == "/api/material/make":
+            try:
+                return self._send(200, _material_make(body))
+            except SystemExit as e:
+                return self._send(400, {"error": str(e)})
+            except Exception as e:  # noqa: BLE001
+                code = 502 if isinstance(e, RuntimeError) and "LLM" in str(e) else 400
+                return self._send(code, {"error": f"{type(e).__name__}: {e}"})
+        if u.path == "/api/material/render":
+            try:
+                return self._send(200, _material_render(body))
+            except SystemExit as e:
+                return self._send(400, {"error": str(e)})
+            except Exception as e:  # noqa: BLE001
+                return self._send(500, {"error": f"{type(e).__name__}: {e}"})
+        # ---- 素材向导：目标 → 剧本 → 逐镜画面 → 后台渲染（草稿落盘可续作）----
+        if u.path == "/api/wizard/start":
+            try:
+                return self._send(200, {"draft": _wizard_view(_wizard_start(body))})
+            except RuntimeError as e:
+                return self._send(502 if "LLM" in str(e) else 400, {"error": str(e)})
+            except Exception as e:  # noqa: BLE001
+                return self._send(400, {"error": f"{type(e).__name__}: {e}"})
+        if u.path == "/api/wizard/script":
+            try:
+                return self._send(200,
+                                  {"draft": _wizard_view(_wizard_script(str(body.get("id") or "")))})
+            except RuntimeError as e:
+                return self._send(502, {"error": str(e)})
+            except Exception as e:  # noqa: BLE001
+                return self._send(400, {"error": f"{type(e).__name__}: {e}"})
+        if u.path == "/api/wizard/shot":
+            try:
+                return self._send(200,
+                                  {"draft": _wizard_view(_wizard_shot(str(body.get("id") or ""), body))})
+            except RuntimeError as e:
+                return self._send(502, {"error": str(e)})
+            except Exception as e:  # noqa: BLE001
+                return self._send(400, {"error": f"{type(e).__name__}: {e}"})
+        if u.path == "/api/wizard/style":
+            # 输入风格解析：文字关键词 / 图片色板 / 链接 og:image+正文 → 主题+色板+风格指令。
+            # 纯程序化（零 LLM / 零 GPU），结果可被前端主题下拉覆盖。
+            try:
+                import media_style
+                kind = str(body.get("kind") or "text")
+                if kind == "image":
+                    st = media_style.style_from_image_bytes(
+                        media_style.decode_image_b64(body.get("data")))
+                elif kind == "url":
+                    st = media_style.style_from_url(str(body.get("url") or ""),
+                                                    fetcher=_fetch_page_text)
+                else:
+                    st = media_style.style_from_text(str(body.get("text") or ""))
+                return self._send(200, {"style": st, "themes": _themes()})
+            except ValueError as e:
+                return self._send(400, {"error": str(e)})
+            except Exception as e:  # noqa: BLE001
+                return self._send(400, {"error": f"{type(e).__name__}: {e}"})
+        if u.path == "/api/wizard/render":
+            try:
+                return self._send(200, _wizard_render(str(body.get("id") or ""), body))
+            except Exception as e:  # noqa: BLE001
+                return self._send(400, {"error": f"{type(e).__name__}: {e}"})
+        if u.path == "/api/fx/build":
+            slug = str(body.get("slug") or "").strip()
+            shot = str(body.get("shot") or "").strip()
+            if not slug or not shot:
+                return self._send(400, {"error": "slug/shot required"})
+            try:
+                r = _fx_build(slug, shot, body.get("template"),
+                              body.get("params") or {})
+            except SystemExit as e:
+                return self._send(400, {"error": str(e)})
+            except Exception as e:  # noqa: BLE001
+                return self._send(500, {"error": f"{type(e).__name__}: {e}"})
+            return self._send(200, r)
+        if u.path == "/api/fx/ai":
+            slug = str(body.get("slug") or "").strip()
+            shot = str(body.get("shot") or "").strip()
+            brief = str(body.get("brief") or "").strip()
+            if not slug or not shot or not brief:
+                return self._send(400, {"error": "slug/shot/brief required"})
+            try:
+                r = _fx_ai(slug, shot, brief, dur=body.get("dur"))
+            except Exception as e:  # noqa: BLE001
+                return self._send(502, {"error": f"{type(e).__name__}: {e}"})
+            return self._send(200, r)
         if u.path == "/api/new":
             title = str(body.get("title") or "").strip()
             lines = [str(x).strip() for x in (body.get("lines") or []) if str(x).strip()]
@@ -1084,7 +3072,8 @@ class Handler(BaseHTTPRequestHandler):
             slug = _next_slug(title, body.get("slug"))
             req = {"title": title, "lines": lines, "kicker": body.get("kicker"),
                    "theme": body.get("theme"), "voice": body.get("voice"),
-                   "short": bool(body.get("short"))}
+                   "short": bool(body.get("short")),
+                   "orientation": body.get("orientation")}
             return self._send(200, {"job": _start_job("new", slug, {"req": req}), "slug": slug})
         if u.path == "/api/theme":
             slug, theme = body.get("slug"), body.get("theme")
@@ -1114,6 +3103,7 @@ class Handler(BaseHTTPRequestHandler):
             brief = {"title": title, "lines": lines, "kicker": body.get("kicker"),
                      "theme": body.get("theme"), "voice": body.get("voice"),
                      "short": bool(body.get("short")),
+                     "orientation": body.get("orientation"),
                      "at": time.strftime("%Y-%m-%d %H:%M:%S")}
             json.dump(brief, open(os.path.join(d, "brief.json"), "w", encoding="utf-8"),
                       ensure_ascii=False, indent=2)
@@ -1131,7 +3121,9 @@ class Handler(BaseHTTPRequestHandler):
             # 这样改一句话只需改 brief 再点重跑，不必记住命令行。
             brief = {"title": title, "lines": lines, "kicker": body.get("kicker"),
                      "theme": body.get("theme"), "voice": body.get("voice"),
-                     "short": bool(body.get("short")), "at": time.strftime("%Y-%m-%d %H:%M:%S")}
+                     "short": bool(body.get("short")),
+                     "orientation": body.get("orientation"),
+                     "at": time.strftime("%Y-%m-%d %H:%M:%S")}
             json.dump(brief, open(os.path.join(d, "brief.json"), "w", encoding="utf-8"),
                       ensure_ascii=False, indent=2)
             tpl = str(body.get("template") or "").strip()

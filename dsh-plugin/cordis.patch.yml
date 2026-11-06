@@ -4,9 +4,13 @@
     - id: shortvideo
       name: '@local/dsh-shortvideo'
       config:
-        # 剪辑台仓库（ui/preview.py 所在目录）
-        repo: /root/dsh-shortvideo
+        # 剪辑台仓库根（ui/preview.py 所在目录）。默认自动探测：
+        # 本插件就装在仓库的 dsh-plugin/ 里，index.js 用 import.meta.url 上两级
+        # 得到仓库根，无需显式配置，仓库挪动/改名也不用改这里。
+        # 仅当仓库被挪出插件相对位置（插件单独 link 到别处）时才打开下面这行：
+        # repo: /Users/sunchendong/Desktop/dsh-plugins/dsh-shortvideo
         # 编辑器监听端口；只在本机回环上，外部访问一律走 /shortvideo 反代
         port: 8099
-        # 指定解释器（默认自动挑一个能 import PIL + imageio_ffmpeg 的）
-        # python: /root/shortvideo-lab/.venv/bin/python
+        # 指定解释器（默认自动挑一个「能 import PIL，且 imageio_ffmpeg 可用或系统 ffmpeg 在 PATH」
+        # 的解释器；macOS 上 ./install.sh 建好的仓库 .venv 会被优先选中）
+        # python: /Users/sunchendong/Desktop/dsh-plugins/dsh-shortvideo/.venv/bin/python

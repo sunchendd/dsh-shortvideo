@@ -147,13 +147,10 @@ def _canvas(w, h, accent):
     这样"视频里的一帧"和"同一条片子的封面"在信息流里是同一张脸，
     而不是两种设计（旧封面是纯色 #0E1116，跟视频底一比就露馅）。
     """
-    grad = Image.linear_gradient("L").resize((w, h))
-    img = Image.composite(Image.new("RGB", (w, h), BG),
-                          Image.new("RGB", (w, h), R.BG_TOP), grad)
+    img = R.background_image(w, h)
+    if img is None:
+        img = Image.new("RGB", (w, h), BG)   # 无生成资产：纯色兜底（预置花纹已移除）
     d = ImageDraw.Draw(img)
-    for y in range(0, h, 60):
-        for x in range(0, w, 60):
-            d.point((x, y), fill=R.INK["700"])
     glow = R._glow_mask(int(min(w, h) * 0.62))  # noqa: SLF001
     # 光斑压到品牌色的 62% 亮度：两件事同时成立——
     # ① 与视频底"深底 + 局部辉光"同一套做法；② 辉光不越过年检的"亮墨"阈值(L>140)，

@@ -1,0 +1,35 @@
+{
+ "id": "w201135",
+ "mode": "template",
+ "orientation": "portrait",
+ "name": "向导冒烟测试",
+ "shots": [
+  {
+   "i": 0,
+   "text": "改过的镜本",
+   "note": "模板 pixel-title",
+   "dur": 3.0,
+   "html": "shot-0.html",
+   "state": "stale"
+  }
+ ],
+ "created": "2026-11-06 20:11:35",
+ "goal": "向导冒烟",
+ "updated": "2026-11-06 20:20:32",
+ "media": {
+  "id": "m5",
+  "name": "向导冒烟测试.mp4",
+  "ext": ".mp4",
+  "size": 279233,
+  "at": "2026-11-06 20:20:10",
+  "dur": 3.033,
+  "w": 1080,
+  "h": 1920,
+  "fps": 30.0,
+  "has_audio": false,
+  "codec": "h264",
+  "made_by": "wizard",
+  "goal": "向导冒烟",
+  "draft": "w201135"
+ }
+}

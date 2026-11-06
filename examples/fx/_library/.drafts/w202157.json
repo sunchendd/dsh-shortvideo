@@ -1,0 +1,51 @@
+{
+ "id": "w202157",
+ "mode": "sentence",
+ "orientation": "portrait",
+ "name": "一句话模式冒烟",
+ "shots": [
+  {
+   "i": 0,
+   "text": "为什么飞机窗户是圆的",
+   "note": "巨型标题裁切显形",
+   "dur": 4.0,
+   "html": "shot-0.html",
+   "state": "ready"
+  },
+  {
+   "i": 1,
+   "text": "方角应力集中，容易裂",
+   "note": "方框与圆框对比，方角标红",
+   "dur": 5.0,
+   "html": "shot-1.html",
+   "state": "ready"
+  },
+  {
+   "i": 2,
+   "text": "圆角把应力摊匀",
+   "note": "应力线在圆角摊开的示意",
+   "dur": 4.0,
+   "html": "shot-2.html",
+   "state": "ready"
+  }
+ ],
+ "created": "2026-11-06 20:21:57",
+ "goal": "为什么飞机窗户是圆的，30秒讲清楚",
+ "updated": "2026-11-06 20:22:37",
+ "media": {
+  "id": "m6",
+  "name": "一句话模式冒烟.mp4",
+  "ext": ".mp4",
+  "size": 157152,
+  "at": "2026-11-06 20:22:37",
+  "dur": 12.5,
+  "w": 1080,
+  "h": 1920,
+  "fps": 30.0,
+  "has_audio": false,
+  "codec": "h264",
+  "made_by": "wizard",
+  "goal": "为什么飞机窗户是圆的，30秒讲清楚",
+  "draft": "w202157"
+ }
+}

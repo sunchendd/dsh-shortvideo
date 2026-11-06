@@ -13,7 +13,25 @@
 set -uo pipefail
 cd "$(dirname "$0")"
 
-PY=${PY:-/root/shortvideo-lab/.venv/bin/python}
+# 解释器探测：与 sv 同一条链（哪个装了依赖用哪个）。
+# 优先级：PY（显式覆盖，兼容既有调用方）> SV_PY > 仓库 .venv > 相邻/家目录 shortvideo-lab/.venv > python3。
+# 探针语义：能 import PIL 且（有 imageio_ffmpeg 或 系统 ffmpeg 在 PATH）——
+# macOS 上系统 python3 + brew ffmpeg 也算可用；探针不过的候选直接跳过。
+ROOT="$(pwd)"
+pick_py() {
+  local c
+  for c in "${PY:-}" "${SV_PY:-}" "$ROOT/.venv/bin/python" "$ROOT/../shortvideo-lab/.venv/bin/python" \
+           "$HOME/shortvideo-lab/.venv/bin/python" python3; do
+    [ -n "$c" ] || continue
+    command -v "$c" >/dev/null 2>&1 || [ -x "$c" ] || continue
+    if "$c" -c 'import PIL, shutil, importlib.util, sys; sys.exit(0 if importlib.util.find_spec("imageio_ffmpeg") or shutil.which("ffmpeg") else 1)' >/dev/null 2>&1; then
+      echo "$c"; return 0
+    fi
+  done
+  echo "python3"
+}
+PY="$(pick_py)"
+echo "解释器: ${PY}（探测链：PY > SV_PY > 仓库.venv > shortvideo-lab > python3）"
 TOOLS=skills/shortvideo/tools
 DIR=examples
 ONLY=""
@@ -76,6 +94,22 @@ if [[ "$SLOW" == "1" && -z "$ONLY" ]]; then
   else
     printf '%-22s' "界面自检"; echo "⏭  没有 node，跳过"
   fi
+fi
+
+# 视频工作台 · 指令解析器门禁：纯规则自测，很快，任何模式都跑。
+run "指令解析自检" $PY ui/media_nl.py --selftest
+run "剪辑台指令自检" $PY ui/project_nl.py --selftest
+
+# htmlfx 动效引擎门禁：模板 → 生成 → headless Chrome 截 3 帧 → 验 PNG。
+# 没有 Chrome/node 时如实 SKIP（fx 镜头导出时也会给出同样的提示），不算失败。
+if [[ -z "$ONLY" ]]; then
+  printf '%-22s' "htmlfx 自检"
+  OUT_HTMLFX=$($PY $TOOLS/shortvideo/htmlfx.py --selftest 2>&1)
+  case "$OUT_HTMLFX" in
+    PASS*) echo "✅ ($OUT_HTMLFX)" ;;
+    SKIP*) echo "⏭  $OUT_HTMLFX" ;;
+    *)     echo "❌"; echo "$OUT_HTMLFX" | tail -6 | sed 's/^/    /'; FAILED+=("htmlfx 自检") ;;
+  esac
 fi
 
 if [[ -n "$ONLY" ]]; then

@@ -101,6 +101,43 @@ VOICE_PRESETS = {
         best_for=("悬念/揭秘", "重磅结论", "硬核原理解析"),
         base=dict(rate="-3%", pitch="-2Hz", volume="+0%"),
     ),
+
+    # ---------------- 角色感音色（用户要的"经典配音味"；方言/卡通走 edge-tts 自带目录） ----------------
+    "houge": dict(
+        name="zh-CN-YunxiaNeural",
+        label="猴哥 · 卡通少年",
+        persona="亮、冲、少年侠气，句头抢拍、尾音上扬，自带西游卡通味",
+        best_for=("西游/神话角色感", "搞笑吐槽", "反差萌开场"),
+        base=dict(rate="+6%", pitch="+16Hz", volume="+2%"),
+    ),
+    "dongbei": dict(
+        name="zh-CN-liaoning-XiaobeiNeural",
+        label="东北老铁 · 方言",
+        persona="东北腔自带喜剧节奏，唠嗑感强，包袱甩得自然",
+        best_for=("生活吐槽", "喜剧节奏", "接地气科普"),
+        base=dict(rate="+2%", pitch="+0Hz", volume="+0%"),
+    ),
+    "shanxi": dict(
+        name="zh-CN-shaanxi-XiaoniNeural",
+        label="陕妮 · 陕西话",
+        persona="关中口音，质朴憨直，讲老规矩老讲究有烟火气",
+        best_for=("民俗/历史", "方言反差", "本地生活"),
+        base=dict(rate="+0%", pitch="+0Hz", volume="+0%"),
+    ),
+    "gangpai": dict(
+        name="zh-HK-WanLungNeural",
+        label="港片男声 · 粤语",
+        persona="粤语港片腔，冷峻利落，说金句和江湖感最顺口",
+        best_for=("港味金句", "都市传说", "悬念短句"),
+        base=dict(rate="-2%", pitch="-2Hz", volume="+0%"),
+    ),
+    "yangsheng": dict(
+        name="zh-CN-YunyangNeural",
+        label="新闻主播腔",
+        persona="标准播音腔，庄重规整，适合权威结论和官方盖章式收尾",
+        best_for=("权威结论", "新闻感开场", "正剧科普"),
+        base=dict(rate="-2%", pitch="-3Hz", volume="+0%"),
+    ),
 }
 
 DEFAULT_PRESET = "xiaoxiao"
@@ -137,6 +174,42 @@ VOICE_MOODS = {
         "explain": dict(rate="-8%",  pitch="-10Hz", volume="-1%"),
         "reveal":  dict(rate="-2%",  pitch="-2Hz",  volume="+8%"),
         "win":     dict(rate="+6%",  pitch="+6Hz",  volume="+7%"),
+    },
+
+    "houge": {
+        "hook":    dict(rate="+18%", pitch="+16Hz", volume="+4%"),
+        "rule":    dict(rate="+8%",  pitch="+8Hz",  volume="+2%"),
+        "explain": dict(rate="-2%",  pitch="-8Hz",  volume="-1%"),
+        "reveal":  dict(rate="+6%",  pitch="+12Hz", volume="+6%"),
+        "win":     dict(rate="+14%", pitch="+16Hz", volume="+8%"),
+    },
+    "dongbei": {
+        "hook":    dict(rate="+12%", pitch="+9Hz",  volume="+4%"),
+        "rule":    dict(rate="+4%",  pitch="+2Hz",  volume="+0%"),
+        "explain": dict(rate="-4%",  pitch="-8Hz",  volume="-1%"),
+        "reveal":  dict(rate="+4%",  pitch="+6Hz",  volume="+5%"),
+        "win":     dict(rate="+10%", pitch="+10Hz", volume="+7%"),
+    },
+    "shanxi": {
+        "hook":    dict(rate="+10%", pitch="+6Hz", volume="+3%"),
+        "rule":    dict(rate="+2%",  pitch="+0Hz", volume="+0%"),
+        "explain": dict(rate="-4%",  pitch="-6Hz", volume="-1%"),
+        "reveal":  dict(rate="+3%",  pitch="+5Hz", volume="+5%"),
+        "win":     dict(rate="+9%",  pitch="+8Hz", volume="+6%"),
+    },
+    "gangpai": {
+        "hook":    dict(rate="+10%", pitch="+8Hz", volume="+4%"),
+        "rule":    dict(rate="+0%",  pitch="+0Hz", volume="+0%"),
+        "explain": dict(rate="-6%",  pitch="-10Hz", volume="-1%"),
+        "reveal":  dict(rate="+2%",  pitch="+4Hz", volume="+6%"),
+        "win":     dict(rate="+8%",  pitch="+8Hz", volume="+7%"),
+    },
+    "yangsheng": {
+        "hook":    dict(rate="+6%",  pitch="+6Hz", volume="+3%"),
+        "rule":    dict(rate="-1%",  pitch="-2Hz", volume="+0%"),
+        "explain": dict(rate="-6%",  pitch="-8Hz", volume="-1%"),
+        "reveal":  dict(rate="+2%",  pitch="+2Hz", volume="+6%"),
+        "win":     dict(rate="+5%",  pitch="+5Hz", volume="+6%"),
     },
 }
 
@@ -320,8 +393,25 @@ def _numpy():
 
 
 def ffmpeg_exe():
-    import imageio_ffmpeg
-    return imageio_ffmpeg.get_ffmpeg_exe()
+    """ffmpeg 取用：两级回退 imageio_ffmpeg → 系统 ffmpeg，都没有才报错。
+
+    之前裸 import imageio_ffmpeg，在"系统装了 ffmpeg 但没装 imageio-ffmpeg"的
+    机器上（比如 macOS + brew ffmpeg）直接 ImportError 隐式失败，很难排查。
+    """
+    try:
+        import imageio_ffmpeg
+        return imageio_ffmpeg.get_ffmpeg_exe()
+    except ImportError:
+        pass
+    import shutil
+    found = shutil.which("ffmpeg")
+    if found:
+        return found
+    raise RuntimeError(
+        "[x] 找不到 ffmpeg（配音合成/成片封装必需）。请任选其一：\n"
+        "    pip install imageio-ffmpeg   # 自带静态 ffmpeg，无需系统安装\n"
+        "    brew install ffmpeg          # macOS 用系统 ffmpeg（Linux: apt install ffmpeg）"
+    )
 
 
 # ------------------------------------------------------------------ TLS / 代理

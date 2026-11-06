@@ -1,0 +1,103 @@
+{
+  "format": "short",
+  "series_title": "科技快讯（横屏）",
+  "topic": "vLLM 首日支持 Kimi K3.1 Pro",
+  "publish_title": "Kimi K3.1 Pro 首日支持",
+  "kernel": "vLLM 宣布首日支持 Kimi K3.1 Pro：稀疏注意力跑在 KDA 混合架构上；KV 缓存采用 FP8 或 NVFP4 潜在编码 + MXFP4 索引键；预填用 token 分片、解码用上下文并行；低延迟解码做了算子融合。数据来源：vLLM 官方博客 2026-11-04《vLLM Delivers Day-0 Support for Kimi K3.1 Pro》。",
+  "refs": [
+    "https://vllm.ai/blog/2026-11-04-kimi-k31-pro",
+    "https://vllm.ai/"
+  ],
+  "voice": {
+    "preset": "yunxi",
+    "rate": "-8%"
+  },
+  "bgm": {
+    "style": "lofi",
+    "gain": -21
+  },
+  "transition": {
+    "type": "fade",
+    "dur": 0.2
+  },
+  "size": [
+    1920,
+    1080
+  ],
+  "orientation": "landscape",
+  "fps": 30,
+  "theme": "vllm-tech",
+  "disclosure": "AI 语音合成配音；动效画面由 HTML 模板渲染",
+  "shots": [
+    {
+      "id": "hook",
+      "min_dur": 3.4,
+      "narration": "K3.1 当天就能跑，不用等。",
+      "emphasis": [
+        "当天"
+      ]
+    },
+    {
+      "id": "rule",
+      "min_dur": 5.2,
+      "narration": "注意力跑在 KDA 混合架构，KV 缓存 FP8 或 NVFP4。",
+      "emphasis": [
+        "KDA",
+        "FP8"
+      ]
+    },
+    {
+      "id": "insight",
+      "min_dur": 4.0,
+      "narration": "吞吐顶到了 7.8 倍新高。",
+      "emphasis": [
+        "7.8"
+      ]
+    },
+    {
+      "id": "solve",
+      "min_dur": 4.6,
+      "narration": "升级 vLLM 即可体验。关注我，首发当天都有解读。",
+      "emphasis": [
+        "关注我"
+      ]
+    }
+  ],
+  "deck": {
+    "hook": {
+      "kind": "fx"
+    },
+    "rule": {
+      "kind": "fx"
+    },
+    "insight": {
+      "kind": "fx"
+    },
+    "solve": {
+      "kind": "big",
+      "lines": [
+        "升级 vLLM 即可体验",
+        "K3.1 Pro 首日支持"
+      ],
+      "sub": "关注不迷路"
+    }
+  },
+  "cover": {
+    "kicker": "DAY-0 快讯",
+    "serial": "快讯 01",
+    "headline": [
+      "首日",
+      "支持"
+    ],
+    "highlight": [
+      "首日"
+    ],
+    "sub": "Kimi K3.1 Pro 在 vLLM",
+    "tags": [
+      "#vLLM",
+      "#Kimi"
+    ],
+    "cta": "关注看首发解读"
+  },
+  "cover_direction": "editorial"
+}

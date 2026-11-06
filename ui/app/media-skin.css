@@ -1,0 +1,201 @@
+/* ============================================================
+   视频工作台 · 皮肤层（media-skin.css）
+   ------------------------------------------------------------
+   设计语言学自海报工作台（poster-workbench）：
+   1. 一条品牌渐变 #4D6BFE→#204A7E→#CEC8BB 只给「身份 + 当前动作」：
+      S 标 / 激活页签 / 播放键 / 主按钮 / 时间线片段缩略；
+   2. Host Grotesk 管英文小字幕（大字距 eyebrow）；
+   3. 金色 #E8C15A 是第二强调：播放头、前期徽标；
+   4. 强调色统一成品牌蓝——原来页内青 #3DE8FF 和 app.css #3b82f6 两套打架。
+   只写皮肤：布局骨架、断点、功能类全在 media.css / 内联块里，这里不碰。
+   本文件全部规则带 #medapp 前缀（或更高优先级），确保压过内联块里的
+   旧配色（同优先级时内联 <style> 在级联里更靠后）。
+   ============================================================ */
+
+@font-face {
+  font-family: 'Host Grotesk';
+  font-style: normal;
+  font-weight: 300 800;
+  font-display: swap;
+  src: url('/app/fonts/host-grotesk-latin.woff2') format('woff2');
+}
+
+#medapp {
+  /* 页面级品牌令牌（scoped，不泄漏给编辑器页） */
+  --sv-grad: linear-gradient(135deg, #4D6BFE, #204A7E 55%, #CEC8BB);
+  --sv-gold: #E8C15A;
+  --sv-cream: #CEC8BB;
+  --sv-disp: 'Host Grotesk', var(--sans);
+  /* 强调色统一：全页（含 media.css 里的 nlbar/dropmark/ctxitem/trim-h）
+     跟着这一个变量走 */
+  --accent: #4D6BFE;
+  --accent-soft: #4d6bfe26;
+}
+
+/* ---------------------------------------------------------------- 品牌区 */
+#medapp .brand { gap: 10px; padding-right: 14px; border-right: 1px solid var(--line); }
+#medapp .brand .mark {
+  width: 26px; height: 26px; border-radius: 7px;
+  background: var(--sv-grad);
+  font: 800 13px/1 var(--sv-disp);
+  box-shadow: 0 1px 0 #ffffff2e inset, 0 4px 14px #4d6bfe44;
+}
+#medapp .brand .bname { display: flex; flex-direction: column; line-height: 1.15; min-width: 0; }
+#medapp .brand .bname .name { font: 700 13px/1.2 var(--sans); letter-spacing: .02em; }
+#medapp .brand .bname .eyebrow {
+  font: 500 8.5px/1.7 var(--sv-disp); font-style: normal;
+  letter-spacing: .32em; text-transform: uppercase; color: var(--ink2);
+}
+
+/* 前期徽标：金色描边胶囊（海报的暖金）；#llmTag 保持中性灰胶囊 */
+#medapp .mtag.phase-tag {
+  font: 500 10.5px/1 var(--sv-disp);
+  letter-spacing: .14em; text-transform: uppercase;
+  color: var(--sv-gold);
+  background: #e8c15a0f;
+  border-color: #e8c15a55;
+}
+
+/* ---------------------------------------------------------------- 页签 */
+#medapp .vtab { gap: 2px; background: var(--bg0); border-radius: 9px; padding: 3px; }
+#medapp .vtab button { border-radius: 6px; font-family: var(--sans); }
+#medapp .vtab button:not(.on):hover { color: var(--ink0); background: var(--bg3); }
+#medapp .vtab button.on {
+  color: #fff;
+  background: var(--sv-grad);
+  font-weight: 700;
+  box-shadow: 0 1px 0 #ffffff2e inset;
+}
+
+/* ---------------------------------------------------------------- 按钮 */
+#medapp .tbtn { border-radius: 7px; transition: border-color .15s, background .15s, color .15s, filter .15s; }
+#medapp .topbar .tbtn { border-color: var(--line2); }
+#medapp .tbtn.primary {
+  background: var(--sv-grad);
+  border-color: transparent;
+  font-weight: 700;
+  box-shadow: 0 1px 0 #ffffff2e inset, 0 4px 16px #204a7e55;
+}
+#medapp .tbtn.primary:hover { background: var(--sv-grad); filter: brightness(1.09); }
+#medapp .projsel { font-family: var(--mono); border-radius: 7px; padding: 5px 7px; }
+
+/* 生成素材页：主按钮/卡片选中态跟随品牌色（压过内联块的青色） */
+#medapp .gbtn {
+  color: #fff;
+  background: var(--sv-grad);
+  font-weight: 700;
+  box-shadow: 0 1px 0 #ffffff2e inset, 0 4px 16px #204a7e55;
+}
+#medapp .gbtn:hover { filter: brightness(1.08); }
+#medapp .gbtn.ghost {
+  background: none; color: var(--ink0); box-shadow: none;
+  border: 1px solid var(--line2); font-weight: 600;
+}
+#medapp .gbtn.ghost:hover { filter: none; border-color: var(--ink3); background: var(--bg2); }
+#medapp .gcard.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent-soft); }
+#medapp .gframe .ph { color: var(--ink3); }
+
+/* 三步向导（①目标→②画面→③成片）：激活步骤/模式页签跟品牌渐变 */
+#medapp .wstep.on {
+  color: #fff; background: var(--sv-grad);
+  border-color: transparent; font-weight: 700;
+  box-shadow: 0 1px 0 #ffffff2e inset;
+}
+#medapp .wtabs button.on {
+  color: #fff; background: var(--sv-grad);
+  border-color: transparent; font-weight: 700;
+  box-shadow: 0 1px 0 #ffffff2e inset;
+}
+/* 完成提示行：内联 style 里的青色，只能用 !important 压成品牌米色 */
+#medapp #wizDoneLine { color: var(--sv-cream) !important; }
+
+/* ---------------------------------------------------------------- 舞台 */
+/* 顶部一束很淡的品牌蓝环境光（海报 radial-gradient 的克制版），
+   视频本体抬到 z-index:1，永远在光之上 */
+#medapp .stagewrap::before {
+  content: ""; position: absolute; inset: 0; z-index: 0; pointer-events: none;
+  background: radial-gradient(110% 80% at 50% 0%, #204a7e30, transparent 56%);
+}
+#medapp .stagewrap .stage { z-index: 1; }
+
+/* 空态 CTA：从青色实心改成幽灵描边（悬停点亮品牌蓝） */
+#medapp .stagecta {
+  font: 500 12.5px/1 var(--sans); color: var(--ink1);
+  background: none; border: 1px solid var(--line2); border-radius: 8px;
+  padding: 10px 18px; cursor: pointer; margin-top: 18px;
+  transition: border-color .15s, background .15s, color .15s;
+}
+#medapp .stagecta:hover {
+  color: var(--ink0); border-color: var(--accent); background: #4d6bfe14;
+}
+
+/* 播放键：品牌渐变圆钮 */
+#medapp .transport button.play {
+  background: var(--sv-grad); color: #fff;
+  box-shadow: 0 1px 0 #ffffff2e inset, 0 4px 14px #204a7e55;
+}
+#medapp .transport button.play:hover { background: var(--sv-grad); filter: brightness(1.08); }
+
+/* ---------------------------------------------------------------- 检查器 */
+/* 成品列表：单行省略 + 右对齐小按钮（修复长标题把行挤爆的溢出） */
+#medapp .rlist { display: flex; flex-direction: column; min-height: 0; }
+#medapp .ritem {
+  display: flex; align-items: center; gap: 8px; min-width: 0;
+  padding: 7px 0; border-bottom: 1px solid var(--line);
+}
+#medapp .ritem:last-child { border-bottom: 0; }
+#medapp .ritem .rt { flex: 1; min-width: 0; }
+#medapp .ritem .rt .t {
+  font: 600 12px/1.3 var(--sans); color: var(--ink0);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+#medapp .ritem .rt .s { font: 10px/1.5 var(--mono); color: var(--ink2); margin-top: 1px; }
+#medapp .ritem button, #medapp .ritem a {
+  flex: none; width: 24px; height: 24px; border-radius: 6px;
+  display: grid; place-content: center;
+  color: var(--ink2); font-size: 11px; text-decoration: none; cursor: pointer;
+}
+#medapp .ritem button:hover { color: var(--ink0); background: var(--bg3); }
+#medapp .ritem a { color: var(--accent); }
+#medapp .ritem a:hover { color: var(--ink0); background: #4d6bfe1f; }
+
+/* ---------------------------------------------------------------- 时间线 */
+/* 片段缩略：渐变隐约可见 + 选中环走品牌蓝（--accent 已全局统一） */
+#medapp .tllegend .k.video { background: var(--sv-grad); }
+#medapp .playhead { background: var(--sv-gold); }
+#medapp .playhead::before { background: var(--sv-gold); }
+#medapp .zoom input { accent-color: var(--accent); }
+
+/* ---------------------------------------------------------------- 输入风格解析（向导①）
+   文字 / 图片 / 链接三种输入解析出「配色 + 主题」，走既有流水线出片 */
+#medapp .refdrop {
+  border: 1.5px dashed var(--line2); border-radius: 9px; background: var(--bg0);
+  min-height: 110px; display: grid; place-content: center; text-align: center;
+  cursor: pointer; overflow: hidden;
+  transition: border-color .15s, background .15s;
+}
+#medapp .refdrop:hover, #medapp .refdrop.over { border-color: var(--accent); background: #4d6bfe0f; }
+#medapp .refdrop img { max-width: 100%; max-height: 180px; margin: 0 auto; display: block; }
+#medapp .refdrop img[hidden] { display: none; }
+#medapp .refhint { font-size: 12px; color: var(--ink2); line-height: 1.8; padding: 18px 12px; }
+#medapp .refhint span { font-size: 10.5px; color: var(--ink3); }
+#medapp .stylebar {
+  display: flex; align-items: center; gap: 10px; margin-top: 16px;
+  padding: 9px 12px; background: var(--bg2); border: 1px solid var(--line);
+  border-radius: 9px; flex-wrap: wrap;
+}
+#medapp .stylebar .stitle {
+  font: 500 10px/1 var(--sv-disp); letter-spacing: .22em; text-transform: uppercase;
+  color: var(--ink2);
+}
+#medapp .stylebar .swatches { display: flex; gap: 4px; }
+#medapp .stylebar .swatches i {
+  width: 14px; height: 14px; border-radius: 4px; border: 1px solid #ffffff22;
+  display: inline-block;
+}
+#medapp .stylebar select {
+  background: var(--bg0); color: var(--ink1); border: 1px solid var(--line2);
+  border-radius: 6px; padding: 4px 6px; font: 11.5px/1.3 var(--sans); max-width: 130px;
+}
+#medapp .stylebar .gstate { flex: 1; min-width: 160px; }
+#medapp .stylebar[hidden] { display: none; }

@@ -1,0 +1,119 @@
+{
+  "title": "飞机窗户为什么是圆的",
+  "subtitle": "",
+  "theme": "midnight",
+  "voice": {
+    "preset": {
+      "preset": "yunxi"
+    }
+  },
+  "fps": 30,
+  "size": [
+    1080,
+    1920
+  ],
+  "lead_in": 0.0,
+  "tail": 0.4,
+  "disclosure": "AI 语音合成配音；画面为程序化渲染",
+  "bgm": {
+    "style": "lofi",
+    "gain": -21
+  },
+  "cover": {
+    "kicker": "硬核科普",
+    "serial": "",
+    "headline": [
+      "飞机窗户为什",
+      "么是圆的"
+    ],
+    "highlight": [
+      "是圆的"
+    ],
+    "sub": "飞机窗户为什么是圆的",
+    "tags": [
+      "#科普",
+      "#冷知识",
+      "#涨知识"
+    ],
+    "cta": "看到最后 →"
+  },
+  "shots": [
+    {
+      "id": "hook",
+      "min_dur": 3.8,
+      "narration": "飞机窗户为什么是圆的",
+      "emphasis": [
+        "飞机窗户为什"
+      ],
+      "deck_hint": "飞机窗户为什么是圆的"
+    },
+    {
+      "id": "rule",
+      "min_dur": 3.57,
+      "narration": "圆的窗户能分散应力",
+      "emphasis": [
+        "圆的窗户能分"
+      ],
+      "deck_hint": "圆的窗户能分散应力"
+    },
+    {
+      "id": "reveal",
+      "min_dur": 4.7,
+      "narration": "方形窗户四角应力集中容易开裂",
+      "emphasis": [
+        "方形窗户四角"
+      ],
+      "deck_hint": "方形窗户四角应力集中容易开裂"
+    },
+    {
+      "id": "solve",
+      "min_dur": 6.0,
+      "narration": "所以民航客机的窗户都是圆的。你怎么看？评论区聊聊。",
+      "emphasis": [
+        "所以民航客机"
+      ],
+      "deck_hint": "所以民航客机的窗户都是圆的。你怎么看？评论区聊聊。"
+    }
+  ],
+  "deck": {
+    "hook": {
+      "kind": "big",
+      "lines": [
+        "飞机窗户为什么是圆的"
+      ],
+      "style": "slam"
+    },
+    "rule": {
+      "kind": "big",
+      "lines": [
+        "圆的窗户能分散应力"
+      ],
+      "style": "wipe"
+    },
+    "reveal": {
+      "kind": "big",
+      "lines": [
+        "方形窗户四角应力集中容",
+        "易开裂"
+      ],
+      "style": "pop"
+    },
+    "solve": {
+      "kind": "big",
+      "lines": [
+        "所以民航客机的窗户都是",
+        "圆的你怎么看",
+        "评论区聊聊"
+      ],
+      "style": "slam"
+    }
+  },
+  "transition": {
+    "type": "fade",
+    "dur": 0.24
+  },
+  "publish_title": "飞机窗户为什么是圆的",
+  "kernel": "",
+  "refs": [],
+  "format": "short"
+}

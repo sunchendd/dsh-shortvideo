@@ -731,9 +731,19 @@ def build(ctx):
                                     "reveal": "高潮", "solve": "实战"}.get(str(shot_id), str(shot_id))
         spec = dict(spec or {})
         spec.setdefault("_label", label)
-        fn = _KINDS.get(str(spec.get("kind") or "big"))
-        if fn is None:
-            fn = _big
+        if str(spec.get("kind")) == "fx":
+            # htmlfx 镜头：画面 = 整幅 HTML 动效截帧（自带完整构图与底色），
+            # 所以不叠 deck 页眉、不垫 ghost 水印，字幕/进度条仍照常叠加。
+            from shortvideo.htmlfx import make_fx_scene
+            cfg = ctx.get("content") or {}
+            w, h = (cfg.get("size") or (1080, 1920))[:2]
+            fn = make_fx_scene(spec, str(ctx.get("slug") or ""),
+                               str(shot_id), int(w), int(h),
+                               fps=int(cfg.get("fps") or 30))
+        else:
+            fn = _KINDS.get(str(spec.get("kind") or "big"))
+            if fn is None:
+                fn = _big
 
         def _draw(img, t, dur, _ctx, _S, f=fn, s=spec):
             global _CUR_DUR
@@ -742,12 +752,13 @@ def build(ctx):
             # 统一页眉：所有镜头共用一条基线 + 左侧「序号 / 角色」小标。
             # 既是视觉语法（一套片子的秩序感），也补开场墨量——去掉幽灵数字后
             # 5 条片子前 0.5s 墨量掉到 1.16~1.73%（门槛 1.8%）。
-            try:
-                from .deck2 import head as _head
-                _head(img, str(s.get("_label") or ""), _appear(p, 0.0, 0.2))
-            except Exception:  # noqa: BLE001
-                pass
-            _ghost(img, s or {}, p)
+            if str(s.get("kind")) != "fx":
+                try:
+                    from .deck2 import head as _head
+                    _head(img, str(s.get("_label") or ""), _appear(p, 0.0, 0.2))
+                except Exception:  # noqa: BLE001
+                    pass
+                _ghost(img, s or {}, p)
             f(img, t, dur, s)
 
         out[shot_id] = _draw

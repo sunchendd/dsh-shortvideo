@@ -10,10 +10,23 @@ set -u
 cd "$(dirname "$0")/../.." || exit 1
 PIDF=/tmp/dsh-sv.pid
 PORT=${1:-8099}
-PY=${PY:-/root/shortvideo-lab/.venv/bin/python}
+# 解释器探测链（与 sv/verify.sh 同一条）：仓库 .venv 优先，不再写死某台机器的路径。
+PY=${PY:-}
+if [ -z "$PY" ]; then
+  for c in ".venv/bin/python" "../shortvideo-lab/.venv/bin/python" "$HOME/shortvideo-lab/.venv/bin/python" python3; do
+    command -v "$c" >/dev/null 2>&1 && { PY="$c"; break; }
+    [ -x "$c" ] && { PY="$c"; break; }
+  done
+fi
+PY=${PY:-python3}
 
 listener_pid() {
-  ss -ltnp 2>/dev/null | awk -v p=":$PORT" '$4 ~ p' | grep -oP 'pid=\K[0-9]+' | head -1
+  # macOS 没有 ss；用 lsof。两者都没有就返回空（此时只靠 curl 健康检查）。
+  if command -v lsof >/dev/null 2>&1; then
+    lsof -ti tcp:"$PORT" -sTCP:LISTEN 2>/dev/null | head -1
+  elif command -v ss >/dev/null 2>&1; then
+    ss -ltnp 2>/dev/null | awk -v p=":$PORT" '$4 ~ p' | grep -oP 'pid=\K[0-9]+' | head -1
+  fi
 }
 
 OLD=$(listener_pid)
@@ -31,7 +44,7 @@ if [ -n "$(listener_pid)" ]; then
   exit 1
 fi
 
-setsid nohup "$PY" ui/preview.py --port "$PORT" >/tmp/preview.log 2>&1 < /dev/null &
+nohup "$PY" ui/preview.py --port "$PORT" >/tmp/preview.log 2>&1 < /dev/null &
 NEW=$!
 echo "$NEW" > "$PIDF"
 for _ in $(seq 1 60); do

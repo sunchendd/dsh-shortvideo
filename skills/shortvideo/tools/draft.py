@@ -249,13 +249,17 @@ def build_draft(req: dict) -> dict:
         tail = re.sub(r"[，。！？、,.!?\s]", "", title)[-3:]
         if len(tail) >= 2:
             highlight = [tail]
+    # 画幅：竖屏 1080×1920（默认）或横屏 1920×1080（科技快讯/fx 动效向，
+    # 配 vllm-tech 主题 + fx 模板使用；req.orientation == "landscape"）
+    landscape = str(req.get("orientation") or "").lower() in ("landscape", "wide", "16:9")
     cfg = {
         "title": title,
         "subtitle": str(req.get("sub") or "").strip(),
-        "theme": req.get("theme") or "midnight",
+        "theme": req.get("theme") or ("vllm-tech" if landscape else "midnight"),
         "voice": {"preset": req.get("voice") or "yunxi"},
         "fps": 30,
-        "size": [1080, 1920],
+        "size": [1920, 1080] if landscape else [1080, 1920],
+        "orientation": "landscape" if landscape else "portrait",
         "lead_in": 0.0,
         "tail": 0.4,
         "disclosure": "AI 语音合成配音；画面为程序化渲染",

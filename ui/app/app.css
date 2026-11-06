@@ -47,12 +47,12 @@ input, textarea, select { font: inherit; color: inherit; }
 /* ---------------------------------------------------------------- 骨架 */
 #app {
   height: 100vh; display: grid;
-  grid-template-columns: 64px 1fr 336px;
+  grid-template-columns: 1fr 336px;
   grid-template-rows: 48px 1fr 196px;
   grid-template-areas:
-    "top   top    top"
-    "rail  canvas insp"
-    "time  time   time";
+    "top   top"
+    "canvas insp"
+    "time  time";
 }
 
 /* ---------------------------------------------------------------- 顶栏 */
@@ -93,24 +93,7 @@ input, textarea, select { font: inherit; color: inherit; }
 .sep { width: 1px; height: 20px; background: var(--line); }
 
 /* ---------------------------------------------------------------- 左轨 */
-.rail {
-  grid-area: rail; background: var(--bg1); border-right: 1px solid var(--line);
-  display: flex; flex-direction: column; align-items: center; padding-top: 8px; gap: 2px;
-}
-.rail button {
-  position: relative; width: 56px; height: 54px; border-radius: 6px; color: var(--ink1);
-  display: grid; place-items: center; gap: 4px; font-size: 10.5px; letter-spacing: .02em;
-  transition: background .12s, color .12s;
-}
-.rail button svg { width: 19px; height: 19px; opacity: .92; }
-.rail button:hover { background: var(--bg2); color: var(--ink0); }
-.rail button.on { background: var(--accent-soft); color: var(--accent); }
 /* 当前分组用左侧一根 2px 竖条标出来：图标高亮在暗底上不够醒目 */
-.rail button.on::before {
-  content: ""; position: absolute; left: -6px; top: 12px; width: 2px; height: 30px;
-  border-radius: 2px; background: var(--accent);
-}
-.rail .spacer { flex: 1; }
 
 /* ---------------------------------------------------------------- 画布区 */
 .canvaswrap {
@@ -331,18 +314,6 @@ input, textarea, select { font: inherit; color: inherit; }
 }
 
 /* 素材抽屉 */
-.drawer {
-  position: absolute; left: 64px; top: 48px; bottom: 196px; width: 268px;
-  background: var(--bg1); border-right: 1px solid var(--line); z-index: 20;
-  display: none; flex-direction: column;
-}
-.drawer.on { display: flex; }
-.drawer .dh {
-  padding: 12px 14px; border-bottom: 1px solid var(--line);
-  display: flex; align-items: center; justify-content: space-between;
-}
-.drawer .dh b { font-size: 12px; letter-spacing: .04em; }
-.drawer .list { overflow-y: auto; padding: 10px; display: grid; gap: 8px; }
 .asset {
   display: grid; grid-template-columns: 44px 1fr; gap: 10px; align-items: center;
   padding: 7px; border-radius: 6px; border: 1px solid transparent; cursor: pointer;
@@ -496,16 +467,17 @@ input, textarea, select { font: inherit; color: inherit; }
 
 /* ---------------------------------------------------------------- 窄屏
    1366/1280 的笔记本上，336px 的检查器会把画布挤到很小。
-   规矩：<1180px 检查器改成右侧抽屉（点顶栏"检查"打开），画布优先；
-   <900px 左轨收成一行按钮，时间线缩短半高。 */
+   规矩：<1180px 检查器改成右侧抽屉（点顶栏"检查器"打开），画布优先。 */
 @media (max-width: 1180px) {
   #app {
-    grid-template-columns: 56px 1fr;
+    grid-template-columns: 1fr;
     grid-template-areas:
-      "top  top"
-      "rail canvas"
-      "time time";
+      "top"
+      "canvas"
+      "time";
   }
+  .topbar{ flex-wrap: wrap; row-gap: 6px; height: auto; padding: 6px 8px; }
+  .nlchat{ order: 9; flex-basis: 100%; min-width: 0; }
   .insp {
     position: fixed; right: 0; top: 48px; bottom: 196px; width: 336px; z-index: 30;
     transform: translateX(100%); transition: transform .18s ease;
@@ -518,10 +490,7 @@ input, textarea, select { font: inherit; color: inherit; }
 
 @media (max-width: 900px) {
   #app { grid-template-rows: 48px 1fr 150px; }
-  .rail { padding: 6px 0; }
-  .rail button { font-size: 0; gap: 0; height: 38px; }
-  .rail button svg { width: 18px; height: 18px; }
-  .insp { bottom: 150px; width: min(92vw, 336px); }
+        .insp { bottom: 150px; width: min(92vw, 336px); }
 }
 
 /* 抽屉打开时把画布让出来，而不是压在画面上面（820px 宽时压上去几乎看不见内容） */
@@ -582,3 +551,19 @@ input, textarea, select { font: inherit; color: inherit; }
 .subline.warn .sc { color: var(--warn); }
 .subline.bad .sc { color: var(--bad); }
 .subline.bad .st { color: var(--bad); }
+
+/* ------------------------------------------------------------ 顶栏聊天框（剪辑台） */
+.nlchat{flex:1;max-width:680px;min-width:220px;display:flex;align-items:center;gap:8px;
+  background:var(--bg0);border:1px solid var(--line2);border-radius:8px;
+  padding:4px 5px 4px 10px;transition:border-color .15s, box-shadow .15s;}
+.nlchat:focus-within{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent-soft);}
+.nlchat input{flex:1;min-width:0;background:none;border:none;outline:none;
+  font:12.5px/1.4 var(--sans);color:var(--ink0);}
+.nlchat input::placeholder{color:var(--ink3);}
+.nllog{display:grid;gap:6px;align-content:start;overflow-y:auto;max-height:420px;}
+.nlrow{font:11px/1.6 var(--sans);padding:6px 9px;border-radius:6px;
+  background:var(--bg2);border:1px solid var(--line);color:var(--ink1);word-break:break-all;}
+.nlrow.q{background:var(--bg0);color:var(--ink1);}
+.nlrow.q::before{content:"＞ ";color:var(--accent);font-weight:700;}
+.nlrow.a{border-color:var(--line2);color:var(--ink0);white-space:pre-line;}
+.nlrow.err{color:var(--warn);border-color:#fbbf2433;white-space:pre-line;}
