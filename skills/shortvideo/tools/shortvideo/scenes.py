@@ -482,6 +482,66 @@ class SceneAPI:
         _blend(img, layer, ox, oy)
 
     @staticmethod
+    def poly(img, pts, color=R.ACCENT, width=5, alpha=1.0, close=False, fill_alpha=None,
+             fill_to=None):
+        """折线/多边形：折线图主线、趋势面积共用。
+
+        fill_alpha 给了就补一块半透明填充；fill_to 是面积闭合的基线 y
+        （折线图的 x 轴），不给则横向闭回首点（仅适合自身闭合的多边形）。
+        """
+        if alpha <= 0.01 or len(pts) < 2:
+            return
+        a = int(255 * R.clamp(alpha))
+        xs = [p[0] for p in pts]
+        ys = [p[1] for p in pts]
+        layer, ox, oy = _layer((min(xs), min(ys), max(xs), max(ys)), pad=width + 4)
+        d = ImageDraw.Draw(layer)
+        if fill_alpha:
+            base_y = fill_to if fill_to is not None else pts[-1][1]
+            base = pts + [(pts[-1][0], base_y), (pts[0][0], base_y)]
+            d.polygon([(p[0] - ox, p[1] - oy) for p in base],
+                      fill=tuple(color) + (int(255 * R.clamp(fill_alpha)),))
+        d.line([(p[0] - ox, p[1] - oy) for p in pts], fill=tuple(color) + (a,),
+               width=width, joint="curve")
+        if close:
+            d.line([(pts[-1][0] - ox, pts[-1][1] - oy), (pts[0][0] - ox, pts[0][1] - oy)],
+                   fill=tuple(color) + (a,), width=width)
+        _blend(img, layer, ox, oy)
+
+    @staticmethod
+    def arc(img, box, start, end, color=R.ACCENT, width=10, alpha=1.0):
+        """圆弧段：环形占比、仪表刻度共用。box=(x0,y0,x1,y1) 外接矩形。"""
+        if alpha <= 0.01:
+            return
+        x0, y0, x1, y1 = [int(v) for v in box]
+        layer, ox, oy = _layer((x0, y0, x1, y1), pad=width + 2)
+        d = ImageDraw.Draw(layer)
+        d.arc((x0 - ox, y0 - oy, x1 - ox, y1 - oy), start=start, end=end,
+              fill=tuple(color) + (int(255 * R.clamp(alpha)),), width=width)
+        _blend(img, layer, ox, oy)
+
+    @staticmethod
+    def tri(img, cx, cy, r, color, alpha=1.0, direction="up", outline=False):
+        """实心/描边三角形：涨跌箭头、流程符号共用（方向 up/down/left/right）。"""
+        if alpha <= 0.01 or r <= 0:
+            return
+        import math as _m
+        rot = {"up": 0, "right": 1, "down": 2, "left": 3}[direction] * _m.pi / 2
+
+        def pt(ang, rad=r):
+            return (cx + rad * _m.sin(ang + rot), cy - rad * _m.cos(ang + rot))
+        pts = [pt(0, r), pt(2.0944, r), pt(4.1888, r)]
+        layer, ox, oy = _layer((cx - r * 1.2, cy - r * 1.2, cx + r * 1.2, cy + r * 1.2), pad=4)
+        d = ImageDraw.Draw(layer)
+        a = int(255 * R.clamp(alpha))
+        if outline:
+            d.polygon([(p[0] - ox, p[1] - oy) for p in pts],
+                      outline=tuple(color) + (a,), width=3)
+        else:
+            d.polygon([(p[0] - ox, p[1] - oy) for p in pts], fill=tuple(color) + (a,))
+        _blend(img, layer, ox, oy)
+
+    @staticmethod
     def press_events(events, t, decay=0.34):
         """events: [(idx, t0)] -> {idx: 0..1}"""
         out = {}

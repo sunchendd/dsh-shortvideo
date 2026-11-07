@@ -1,0 +1,117 @@
+{
+  "title": "跳到第1段开头",
+  "subtitle": "",
+  "theme": "midnight",
+  "voice": {
+    "preset": {
+      "preset": "yunxi"
+    }
+  },
+  "fps": 30,
+  "size": [
+    1080,
+    1920
+  ],
+  "orientation": "portrait",
+  "lead_in": 0.0,
+  "tail": 0.4,
+  "disclosure": "AI 语音合成配音；画面为程序化渲染",
+  "bgm": null,
+  "cover": {
+    "kicker": "硬核科普",
+    "serial": "",
+    "headline": [
+      "跳到第1段开",
+      "头"
+    ],
+    "highlight": [
+      "1"
+    ],
+    "sub": "跳到第1段开头。为什么？",
+    "tags": [
+      "#科普",
+      "#冷知识",
+      "#涨知识"
+    ],
+    "cta": "看到最后 →"
+  },
+  "shots": [
+    {
+      "id": "hook",
+      "min_dur": 3.8,
+      "narration": "跳到第1段开头。为什么？",
+      "emphasis": [
+        "1"
+      ],
+      "deck_hint": "跳到第1段开头。为什么？"
+    },
+    {
+      "id": "rule",
+      "min_dur": 3.12,
+      "narration": "跳到第1段开头",
+      "emphasis": [
+        "1"
+      ],
+      "deck_hint": "跳到第1段开头"
+    },
+    {
+      "id": "reveal",
+      "min_dur": 3.12,
+      "narration": "跳到第1段开头",
+      "emphasis": [
+        "1"
+      ],
+      "deck_hint": "跳到第1段开头"
+    },
+    {
+      "id": "solve",
+      "min_dur": 5.15,
+      "narration": "跳到第1段开头。你怎么看？评论区聊聊。",
+      "emphasis": [
+        "1"
+      ],
+      "deck_hint": "跳到第1段开头。你怎么看？评论区聊聊。"
+    }
+  ],
+  "deck": {
+    "hook": {
+      "kind": "big",
+      "lines": [
+        "跳到第1段开头",
+        "为什么"
+      ],
+      "style": "slam"
+    },
+    "rule": {
+      "kind": "big",
+      "lines": [
+        "跳到第1段开头"
+      ],
+      "style": "wipe"
+    },
+    "reveal": {
+      "kind": "big",
+      "lines": [
+        "跳到第1段开头"
+      ],
+      "style": "pop"
+    },
+    "solve": {
+      "kind": "big",
+      "lines": [
+        "跳到第1段开头",
+        "你怎么看",
+        "评论区聊聊"
+      ],
+      "style": "slam"
+    }
+  },
+  "transition": {
+    "type": "fade",
+    "dur": 0.24
+  },
+  "publish_title": "跳到第1段开头",
+  "kernel": "",
+  "refs": [],
+  "format": "short"
+}

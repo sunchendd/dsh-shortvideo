@@ -38,7 +38,8 @@ _CN = {"零": 0, "一": 1, "二": 2, "两": 2, "三": 3, "四": 4, "五": 5,
 NUM = r"(?:[0-9]+(?:\.[0-9]+)?|[零一二两三四五六七八九十]+)"
 REF = (rf"(第\s*(?:{NUM})\s*[段个条]"
        r"|[零一二两三四五六七八九十]+\s*段"
-       r"|最后一段|末段|选中(?:的)?(?:那)?段|当前(?:的)?(?:那)?段|这一段|这个段)")
+       r"|最后一段|末段|选中(?:的)?(?:那)?段|当前(?:的)?(?:那)?段|这一段|这个段"
+       r"|(?:「[^」]+」|[\w\u4e00-\u9fa5.-]+\.(?:mp4|mov|mkv|webm|avi|ts|flv|wmv))(?:那)?段)")
 
 
 def _num(s):
@@ -83,8 +84,20 @@ def _fmt(v):
 
 # --------------------------------------------------------------- 段引用
 
-def _ref_idx(text, n, sel):
-    """段引用 → 0 基下标；'oor'=越界；None=没认出。"""
+def _ref_idx(text, n, sel, clips=None, media=None):
+    """段引用 → 0 基下标；'oor'=越界；'nomatch'=点名了但时间线上没有；None=没认出。"""
+    mn = re.search(r"[「\"']?([\w\u4e00-\u9fa5-]+\.(?:mp4|mov|mkv|webm|avi|ts|flv|wmv))[」\"']?", text)
+    if mn and clips is not None and media is not None:
+        want = mn.group(1)
+        def _nm(cid):
+            for meta in media:
+                if meta.get("id") == cid:
+                    return meta.get("name") or ""
+            return ""
+        hits = [i for i, c in enumerate(clips) if want in _nm(c.get("media"))]
+        if hits:
+            return hits[0]
+        return "nomatch"
     m = re.search(rf"第\s*({NUM})\s*[段个条]", text)
     if m:
         i = _num(m.group(1))
@@ -107,11 +120,16 @@ def _ref_idx(text, n, sel):
     return None
 
 
-def _resolve(text, n, sel, res):
+def _resolve(text, n, sel, res, clips=None, media=None):
     """_ref_idx + 失败解释写进 res。"""
-    idx = _ref_idx(text, n, sel)
+    idx = _ref_idx(text, n, sel, clips, media)
     if idx == "oor":
         res["reply"] = f"段落越界：时间线现在只有 {n} 段。"
+        return None
+    if idx == "nomatch":
+        mn = re.search(r"[「\"']?([\w\u4e00-\u9fa5-]+\.(?:mp4|mov|mkv|webm|avi|ts|flv|wmv))", text)
+        res["reply"] = (f"时间线上没有「{mn.group(1) if mn else text}」这个素材的段——"
+                        "先「加到时间线末尾」，或用「第N段」来指代。")
         return None
     if idx is None:
         res["reply"] = "没说清是哪一段——可以说「第2段」「最后一段」，或先「选中第1段」。"
@@ -327,7 +345,7 @@ def parse(text, ctx):
         if _wants_all(t):
             idxs = list(range(n))
         elif ref:
-            i = _resolve(ref, n, sel, res)
+            i = _resolve(ref, n, sel, res, clips, media)
             if i is None:
                 return res
             idxs = [i]
@@ -353,7 +371,7 @@ def parse(text, ctx):
     if m:
         if not n:
             return empty_line()
-        i = _resolve(m.group(1) or "", n, sel, res)
+        i = _resolve(m.group(1) or "", n, sel, res, clips, media)
         if i is None:
             return res
         a, b = _num(m.group(2)) or 0.0, _num(m.group(3))
@@ -374,7 +392,7 @@ def parse(text, ctx):
         if _wants_all(t):
             idxs = list(range(n))
         else:
-            i = _resolve(m.group(1) or "", n, sel, res)
+            i = _resolve(m.group(1) or "", n, sel, res, clips, media)
             if i is None:
                 return res
             idxs = [i]
@@ -403,7 +421,7 @@ def parse(text, ctx):
             min_sil = _num(ms.group(1))
         targets = list(range(n))
         if not _wants_all(t) and m.group(1):
-            i = _resolve(m.group(1), n, sel, res)
+            i = _resolve(m.group(1), n, sel, res, clips, media)
             if i is None:
                 return res
             targets = [i]
@@ -467,7 +485,7 @@ def parse(text, ctx):
         if not n:
             return empty_line()
         ref = m.group(2) if m.group(1) in ("删掉", "删除", "移除") else m.group(1)
-        i = _resolve(ref, n, sel, res)
+        i = _resolve(ref, n, sel, res, clips, media)
         if i is None:
             return res
         clips.pop(i)
@@ -493,7 +511,7 @@ def parse(text, ctx):
         if _wants_all(t):
             targets = list(range(n))
         elif ref:
-            i = _resolve(ref, n, sel, res)
+            i = _resolve(ref, n, sel, res, clips, media)
             if i is None:
                 return res
             targets = [i]
@@ -516,7 +534,7 @@ def parse(text, ctx):
         else:
             rm = re.search(REF, t)
             if rm:
-                i = _resolve(rm.group(0), n, sel, res)
+                i = _resolve(rm.group(0), n, sel, res, clips, media)
                 if i is None:
                     return res
                 targets = [i]
@@ -540,7 +558,7 @@ def parse(text, ctx):
         if not n:
             return empty_line()
         if m.group(1):
-            i = _resolve(m.group(1), n, sel, res)
+            i = _resolve(m.group(1), n, sel, res, clips, media)
             if i is None:
                 return res
         elif 0 <= sel < n:
@@ -560,7 +578,7 @@ def parse(text, ctx):
     if m:
         if not n:
             return empty_line()
-        i = _resolve(m.group(1), n, sel, res)
+        i = _resolve(m.group(1), n, sel, res, clips, media)
         if i is None:
             return res
         c = clips.pop(i)
@@ -574,7 +592,7 @@ def parse(text, ctx):
     if m:
         if not n:
             return empty_line()
-        i = _resolve(m.group(1), n, sel, res)
+        i = _resolve(m.group(1), n, sel, res, clips, media)
         if i is None:
             return res
         pos = _num(m.group(2))
@@ -593,10 +611,10 @@ def parse(text, ctx):
     if m:
         if not n:
             return empty_line()
-        a = _resolve(m.group(1), n, sel, res)
+        a = _resolve(m.group(1), n, sel, res, clips, media)
         if a is None:
             return res
-        b = _resolve(m.group(2), n, sel, res)
+        b = _resolve(m.group(2), n, sel, res, clips, media)
         if b is None:
             return res
         clips[a], clips[b] = clips[b], clips[a]
@@ -616,7 +634,7 @@ def parse(text, ctx):
     if m:
         if not n:
             return empty_line()
-        i = _resolve(m.group(1), n, sel, res)
+        i = _resolve(m.group(1), n, sel, res, clips, media)
         if i is None:
             return res
         res.update(ok=True, reply=f"已选中第{i+1}段。",

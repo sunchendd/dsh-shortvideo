@@ -1,0 +1,62 @@
+{
+ "id": "w235354",
+ "mode": "template",
+ "orientation": "portrait",
+ "res": {
+  "w": 1080,
+  "h": 1920
+ },
+ "name": "",
+ "shots": [
+  {
+   "i": 0,
+   "text": "metric-count",
+   "note": "模板 metric-count",
+   "dur": 6.0,
+   "html": "shot-0.html",
+   "state": "ready"
+  }
+ ],
+ "created": "2026-11-06 23:53:54",
+ "goal": "metric-count",
+ "template": "metric-count",
+ "params": {
+  "KICKER": "BENCHMARK",
+  "BENCH": "AgentX · 长上下文聚合吞吐",
+  "WHEN": "2026-11",
+  "VALUE": 7.8,
+  "DECIMALS": 1,
+  "SUFFIX": "x",
+  "LABEL": "每 GPU 吞吐（对比上代旗舰）",
+  "SUB": "同精度 · 同上下文 · 官方复现脚本",
+  "SPARK": "M0,88 C10,84 16,70 24,72 C34,74 40,52 52,48 C64,44 72,26 84,18 L100,10",
+  "CARDS": [
+   "252K,tok/s,P50 单用户,↑",
+   "196,tok/s,P90 单用户,↑",
+   "41,ms,TTFT 中位,↓ 32%",
+   "96.4,%,存活率,"
+  ],
+  "FOOTER": "vLLM 官方基准 · 复现脚本见博客",
+  "BG": "#2B6CB0",
+  "ACCENT": "#F6AD55",
+  "AMBER": "#FDAF52",
+  "INK": "#266BB2",
+  "DURATION": 6,
+  "DIM": "#7E8FAC",
+  "LINE": "#D6E0F014",
+  "CELLBG": "#3DE8FF14"
+ },
+ "style": {
+  "theme": "midnight",
+  "palette": [
+   "#2B6CB0",
+   "#F6AD55",
+   "#266BB2",
+   "#FDAF52",
+   "#978E80"
+  ],
+  "mood": "浓烈、有戏剧感——深底蓝调，通用科普",
+  "prompt": "整套片子走「深海夜」配色体系（默认。通用科普，冷静、信息密度高）：底色用深色基，主色只从这些色相里取：#2B6CB0、#F6AD55、#266BB2、#FDAF52、#978E80；整体气质浓烈、有戏剧感——深底蓝调，通用科普。装饰少而准，文字与底色对比拉满，不要引入体系外的随口配色。"
+ },
+ "updated": "2026-11-06 23:53:54"
+}

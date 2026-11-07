@@ -1,0 +1,159 @@
+{
+  "title": "显存去哪儿了",
+  "subtitle": "PagedAttention：一个 1962 年的老主意，救了 2023 年的推理引擎",
+  "kernel": "大模型服务变慢，常被归因于算力不够；vLLM 论文指出真正的瓶颈是 KV 缓存的显存管理。传统做法按最大序列长度预留整块连续显存，内部碎片、外部碎片与预留浪费叠加，实测有效利用率只有 20.4%–38.2%（论文原数据）。解法不在 AI 论文里，而在 1962 年曼彻斯特 Atlas 的虚拟内存分页：程序地址连续，物理内存按页离散存放。PagedAttention 照搬这套思路——KV 缓存切成 16 token 一页，逻辑连续、物理离散、按需分配，公共前缀页可跨请求共享（copy-on-write）。效果：显存碎片压到 4% 以下，吞吐比当时最优系统最高翻四倍，vLLM 由此成为主流推理引擎。立意：最好的创新常常不是发明新东西，而是把旧智慧带到新大陆。数据来源：Efficient Memory Management for Large Language Model Serving with PagedAttention（SOSP 2023）。故事线：悬念（4 倍差距）→ 设定（卡没满载却在排队）→ 揭秘（预留浪费）→ 转折（1962 年虚拟内存）→ 方案（分页 KV）→ 收束（2–4 倍 + 立意）。",
+  "refs": [
+    "https://arxiv.org/abs/2309.06180",
+    "https://blog.vllm.ai/2023/06/20/vllm.html"
+  ],
+  "voice": {
+    "preset": "yunxi",
+    "rate": "-8%"
+  },
+  "bgm": {
+    "style": "lofi",
+    "gain": -21
+  },
+  "transition": {
+    "type": "fade",
+    "dur": 0.2
+  },
+  "size": [
+    1920,
+    1080
+  ],
+  "orientation": "landscape",
+  "fps": 30,
+  "theme": "vllm-tech",
+  "lead_in": 0.15,
+  "tail": 0.55,
+  "disclosure": "AI 语音合成配音；画面为 HTML 确定性渲染",
+  "cover_direction": "editorial",
+  "publish_title": "GPU 没满载，大模型服务为什么还是慢",
+  "cover": {
+    "kicker": "vLLM 拆解",
+    "serial": "02",
+    "headline": [
+      "显存",
+      "去哪儿了"
+    ],
+    "highlight": [
+      "显存"
+    ],
+    "sub": "一个 1962 年的老主意，救了推理引擎",
+    "tags": [
+      "#vLLM",
+      "#大模型",
+      "#AI推理"
+    ],
+    "cta": "答案在最后一页"
+  },
+  "shots": [
+    {
+      "id": "hook",
+      "min_dur": 4.5,
+      "narration": "同一张卡，吞吐差四倍，问题出在哪？",
+      "emphasis": [
+        "四倍"
+      ]
+    },
+    {
+      "id": "rule",
+      "min_dur": 7.6,
+      "narration": "卡没满载，请求却在排队，瓶颈是给 KV 缓存留的显存。",
+      "emphasis": [
+        "显存"
+      ]
+    },
+    {
+      "id": "insight",
+      "min_dur": 9.2,
+      "narration": "老办法按最大长度整块预留，实测有效利用率最低只有两成。",
+      "emphasis": [
+        "两成"
+      ]
+    },
+    {
+      "id": "reveal",
+      "min_dur": 7.6,
+      "narration": "而解法，其实藏在六十年前的操作系统里：虚拟内存分页，用多少给多少。",
+      "emphasis": [
+        "六十年前",
+        "分页"
+      ]
+    },
+    {
+      "id": "solve",
+      "mood": "explain",
+      "min_dur": 6.6,
+      "narration": "这一招照搬页表：缓存切成十六 token 一页，随用随分。",
+      "emphasis": [
+        "十六 token",
+        "一页"
+      ]
+    },
+    {
+      "id": "win",
+      "min_dur": 6.8,
+      "narration": "碎片压到 4% 以下，吞吐最高翻四倍，vLLM 由此而生。",
+      "emphasis": [
+        "四倍"
+      ]
+    },
+    {
+      "id": "cta",
+      "mood": "win",
+      "min_dur": 7.8,
+      "narration": "所谓创新，常常只是旧智慧换了片新大陆。关注我，下期拆 vLLM 源码。",
+      "emphasis": [
+        "旧智慧",
+        "关注我"
+      ]
+    }
+  ],
+  "deck": {
+    "hook": {
+      "kind": "fx"
+    },
+    "rule": {
+      "kind": "fx"
+    },
+    "insight": {
+      "kind": "fx"
+    },
+    "reveal": {
+      "kind": "fx"
+    },
+    "solve": {
+      "kind": "fx"
+    },
+    "win": {
+      "kind": "bars",
+      "_label": "06 / 高潮",
+      "items": [
+        {
+          "label": "当时最优系统",
+          "v": 1,
+          "value": "1×"
+        },
+        {
+          "label": "vLLM · PagedAttention",
+          "v": 4,
+          "value": "4×"
+        }
+      ],
+      "note": "显存碎片 < 4% · 吞吐 2–4×（SOSP 2023 实测）"
+    },
+    "cta": {
+      "kind": "big",
+      "_label": "07 / 收束",
+      "lines": [
+        "所谓创新",
+        "旧智慧换了片新大陆"
+      ],
+      "sub": "关注 · 下期拆 vLLM 源码",
+      "ghost": "陆",
+      "style": "slam"
+    }
+  }
+}

@@ -1,0 +1,195 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<!-- 50-paged-story / hook：悬念开场。巨型「4×」+ GPU 芯片像素阵 + 双服务条对比。
+     色彩叙事：白底图纸 + 品牌蓝 + 琥珀高亮（vLLM 官方视觉体系）。
+     seek(t) 契约：所有状态是 t 的解析函数，禁 rAF/Date.now()/CSS 自动动画。 -->
+<style>
+  html,body{margin:0;padding:0;overflow:hidden;background:var(--bg);
+    -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+  :root{--bg:#F7F8FA;--accent:#30A2FF;--accentT:#1574CC;--amber:#FDB515;--amberT:#C4800A;
+        --ink:#15171C;--dim:#8A94A6;--line:#E2E7EF;--cellbg:#E7EBF2;--paper:#FFFFFF}
+  #stage{position:relative;width:100vw;height:100vh;font-family:"Helvetica Neue",Helvetica,
+         Arial,-apple-system,"PingFang SC","Noto Sans SC",sans-serif;color:var(--ink)}
+  #bgGrid{position:absolute;inset:0;
+    background-image:linear-gradient(to right,rgba(21,23,28,.045) 1px,transparent 1px),
+                     linear-gradient(to bottom,rgba(21,23,28,.03) 1px,transparent 1px);
+    background-size:calc(100vw/24) calc(100vh/8)}
+  header{position:absolute;left:4vw;right:40vw;top:5vh;display:flex;align-items:center;
+         gap:1vw;font-weight:600;font-size:2.2vh;color:var(--dim)}
+  .chip{display:inline-block;padding:.85vh 1.1vh;border-radius:.7vh;font-weight:800;
+        font-size:2.1vh;letter-spacing:.12em;transform:scale(.7);opacity:0}
+  .chip.amber{background:var(--amber);color:#fff}
+  .chip.blue{background:var(--accent);color:#fff}
+  .chip.ghost{border:1px solid var(--line);color:var(--dim);background:var(--paper)}
+  .grow{flex:1}
+  #eyebrow{position:absolute;left:4vw;top:17vh;display:flex;align-items:center;gap:1vw;
+           font-weight:800;font-size:2.6vh;color:var(--accentT);opacity:0}
+  #eyebrow .dash{width:4.5vw;height:.55vh;background:var(--accent);border-radius:1vh}
+  #bigx{position:absolute;left:3.4vw;top:20.5vh;font-weight:900;font-size:21vh;line-height:1;
+        letter-spacing:-.04em;color:var(--amber);opacity:0;transform-origin:left bottom}
+  #bigx small{font-size:6.5vh;font-weight:800;color:var(--dim);letter-spacing:0;
+              margin-left:1vw;vertical-align:.8vh}
+  #l1,#l2{position:absolute;left:4vw;font-weight:900;color:var(--ink);line-height:1.16;
+          letter-spacing:-.01em;clip-path:inset(0 100% 0 0);white-space:nowrap}
+  #l1{top:43.5vh;font-size:8vh}
+  #l2{top:52.5vh;font-size:8vh}
+  #l2 em{font-style:normal;color:var(--accentT)}
+  #ask{position:absolute;left:4vw;top:63.5vh;display:flex;align-items:baseline;gap:1vw;
+       opacity:0;transform:translateY(1.6vh)}
+  #ask b{font-size:4.2vh;font-weight:900}
+  #ask .qm{font-size:4.8vh;font-weight:900;color:var(--amber)}
+  /* GPU 芯片：像素阵 = 显存/算力隐喻，悬停呼吸 */
+  #die{position:absolute;right:6vw;top:16vh;width:24vw;height:44vh;background:var(--paper);
+       border:1px solid var(--line);border-radius:1.2vh;
+       box-shadow:0 1.2vh 3vh rgba(21,23,28,.06);opacity:0;transform:translateY(2vh)}
+  #die .tag{position:absolute;left:1.2vw;top:1.4vh;font-weight:800;font-size:2.2vh;color:var(--dim)}
+  #dieGrid{position:absolute;left:1vw;right:1vw;top:5.5vh;bottom:8.5vh;display:grid;gap:.55vh}
+  .dcell{border-radius:12%;background:var(--cellbg)}
+  .dcell.on{background:var(--accent)}
+  .dcell.hot{background:var(--amber)}
+  #dieCap{position:absolute;left:1.2vw;right:1.2vw;bottom:1.2vh;display:flex;
+          justify-content:space-between;font-weight:700;font-size:2vh;color:var(--dim)}
+  #dieCap b{color:var(--ink)}
+  /* 对比双条：谁在偷走吞吐 */
+  #bars{position:absolute;left:4vw;bottom:10vh;width:42vw;opacity:0}
+  .bar{margin-bottom:1.5vh}
+  .bar .lab{display:flex;justify-content:space-between;font-weight:800;font-size:2.1vh;
+            color:var(--dim);margin-bottom:.5vh}
+  .bar .lab b{color:var(--ink)}
+  .bar .rail{height:2vh;background:var(--cellbg);border-radius:1.1vh;overflow:hidden}
+  .bar .fill{height:100%;width:0;border-radius:1.1vh}
+  .bar.you .fill{background:#B9C4D6}
+  .bar.them .fill{background:linear-gradient(90deg,var(--accent),var(--accentT))}
+  .bar .mult{color:var(--accentT)}
+  footer{position:absolute;left:4vw;right:4vw;bottom:4.6vh;display:flex;align-items:center;
+         gap:1.4vw;font-weight:600;font-size:2vh;color:var(--dim);opacity:0}
+  #frule{flex:1;height:1px;background:var(--line)}
+  #pageno{font-weight:800;color:var(--ink)}
+  #scan{position:absolute;top:0;bottom:0;width:2px;background:rgba(48,162,255,.5);opacity:0}
+  #dust{position:absolute;inset:0;pointer-events:none}
+  .pt{position:absolute;border-radius:50%;background:var(--accent)}
+  .pt.warm{background:var(--amber)}
+</style></head>
+<body>
+<div id="stage">
+  <div id="bgGrid"></div>
+  <header>
+    <span id="kick" class="chip amber">vLLM 拆解 · 02</span>
+    <span id="crumb">PagedAttention · SOSP 2023</span>
+    <span class="grow"></span>
+    <span id="q1" class="chip ghost">性能悬案</span>
+  </header>
+  <div id="eyebrow"><span class="dash"></span><span>同一块硬件，吞吐悬案</span></div>
+  <div id="bigx">4×<small>THROUGHPUT GAP</small></div>
+  <div id="l1">同一张卡</div>
+  <div id="l2">吞吐差<em>四倍</em></div>
+  <div id="ask"><b>问题出在哪？</b><span class="qm">?</span></div>
+  <div id="die">
+    <div class="tag">GPU · 显存 80G</div>
+    <div id="dieGrid"></div>
+    <div id="dieCap"><span>SXM 板卡</span><b id="util">SM 占用 21%</b></div>
+  </div>
+  <div id="bars">
+    <div class="bar you">
+      <div class="lab"><b>你现在的推理栈</b><span>1×</span></div>
+      <div class="rail"><div class="fill" id="fy"></div></div>
+    </div>
+    <div class="bar them">
+      <div class="lab"><b>别人的推理栈 <span class="mult">4×</span></b><span id="fthemT">1.0×</span></div>
+      <div class="rail"><div class="fill" id="ft"></div></div>
+    </div>
+  </div>
+  <footer>
+    <span>PagedAttention (SOSP 2023)</span><div id="frule"></div>
+    <span>vLLM Blog</span><span id="pageno">01 / 07</span>
+  </footer>
+  <div id="scan"></div>
+  <div id="dust"></div>
+</div>
+<script>
+// 确定性动效：一切是 t 的函数。缓动手写，禁动画库。
+const DURATION = 5.0;
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const rev=(t,s,d)=>clamp((t-s)/d,0,1);
+const eo=p=>1-Math.pow(1-p,3);                       // easeOutCubic
+const ob=p=>{const c=1.70158+1;return 1+ (p-1)*(p-1)*((c+1)*(p-1)+c)+0*p;}; // back overshoot
+const back=p=>{const c=2.2;p=clamp(p,0,1);const q=p-1;return 1+q*q*(q*(4.2)+2.2);};
+function hash32(s){let h=2166136261;for(let i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,16777619)>>>0;}return h>>>0;}
+function rng(seed){let s=seed>>>0;return()=>{s^=s<<13;s^=s>>>17;s^=s<<5;s>>>=0;return s/4294967296;};}
+
+// 芯片像素阵
+const die=document.getElementById("dieGrid");
+const COLS=12,ROWS=6,N=COLS*ROWS;
+die.style.gridTemplateColumns=`repeat(${COLS},1fr)`;
+const dr=rng(hash32("paged-hook-die"));
+const dcells=[];
+for(let i=0;i<N;i++){
+  const d=document.createElement("div");
+  d.className="dcell";die.appendChild(d);
+  dcells.push({el:d,on:dr()<0.30,order:dr()});
+}
+// 尘粒
+const dust=document.getElementById("dust");
+const pr=rng(hash32("paged-hook-dust"));
+const parts=[];
+for(let i=0;i<16;i++){
+  const d=document.createElement("div");
+  const warm=pr()<0.18;d.className="pt"+(warm?" warm":"");
+  const r=2+pr()*2.4;d.style.width=r+"px";d.style.height=r+"px";
+  dust.appendChild(d);
+  parts.push({el:d,x0:pr()*100,y0:pr()*100,vy:.8+pr()*1.4,ax:.8+pr()*1.8,
+              w1:.4+pr()*.5,p1:pr()*6.28});
+}
+const $=id=>document.getElementById(id);
+const scan=$("scan");
+
+window.__fx={duration:DURATION,seek(t){
+  const pop=p=>{const k=eo(rev(t,p,.35));return`opacity:${k};transform:scale(${.7+.3*k})`;};
+  $("kick").style.cssText=pop(0.04);
+  $("crumb").style.opacity=eo(rev(t,.16,.35));
+  $("q1").style.cssText=pop(0.3);
+  // 巨型 4×：弹性放大
+  {const k=back(rev(t,.4,.6));
+   $("bigx").style.opacity=clamp(rev(t,.4,.2),0,1);
+   $("bigx").style.transform=`scale(${.55+.45*k})`;}
+  // 主问题两行：裁切横扫
+  $("l1").style.clipPath=`inset(0 ${100*(1-eo(rev(t,.85,.5)))}% 0 0)`;
+  $("l2").style.clipPath=`inset(0 ${100*(1-eo(rev(t,1.1,.5)))}% 0 0)`;
+  {const k=eo(rev(t,1.7,.45));
+   $("ask").style.opacity=k;$("ask").style.transform=`translateY(${(1-k)*1.6}vh)`;
+   $("ask").querySelector(".qm").style.opacity=.45+.55*(0.5+0.5*Math.sin(t*5.2));}
+  // 芯片阵：哈希序点亮 + 呼吸
+  dcells.forEach(c=>{
+    const born=eo(rev(t,.18+c.order*.75,.24));
+    const breathe=.12+.12*Math.sin(t*2.1+c.p1||c.order*6.28);
+    c.el.style.opacity=(c.on?(.55+.45*breathe):1)*Math.max(born,.05);
+    if(c.on&&born>.9&&c.order<.12)c.el.classList.add("hot");else c.el.classList.remove("hot");
+  });
+  {const k=eo(rev(t,.5,.5));
+   $("die").style.opacity=k;$("die").style.transform=`translateY(${(1-k)*2}vh)`;
+   $("util").textContent=`SM 占用 ${(21+2*Math.sin(t*1.7)).toFixed(0)}%`;}
+  // 双条对比：你 1× / 别人 4×
+  {const kb=$("bars");const k=eo(rev(t,2.2,.5));kb.style.opacity=k;
+   const ky=eo(rev(t,2.45,.6)),kt=eo(rev(t,2.65,.85));
+   $("fy").style.width=(25*ky)+"%";
+   $("ft").style.width=(100*kt)+"%";
+   $("fthemT").textContent=(1+3*kt).toFixed(1)+"×";}
+  footer(t);
+  // 扫描线 + 尘粒
+  const sw=(t*.9)%1.3;
+  scan.style.opacity=.5*(1-sw/1.3);
+  scan.style.left=(sw*100)+"vw";
+  parts.forEach(p=>{
+    const y=((p.y0 - p.vy*t)%112+112)%112-6;
+    const x=p.x0+p.ax*Math.sin(t*p.w1+p.p1);
+    p.el.style.transform=`translate(${x}vw,${y}vh)`;
+    p.el.style.opacity=.32+.2*Math.sin(t*.8+p.p1);
+  });
+}};
+
+function footer(t){
+  const k=eo(rev(t,.8,.5));
+  document.querySelector("footer").style.opacity=k;
+}
+window.__fx.seek(0);
+</script></body></html>

@@ -249,13 +249,19 @@ def build_draft(req: dict) -> dict:
         tail = re.sub(r"[，。！？、,.!?\s]", "", title)[-3:]
         if len(tail) >= 2:
             highlight = [tail]
-    # 画幅：竖屏 1080×1920（默认）或横屏 1920×1080（科技快讯/fx 动效向，
-    # 配 vllm-tech 主题 + fx 模板使用；req.orientation == "landscape"）
-    landscape = str(req.get("orientation") or "").lower() in ("landscape", "wide", "16:9")
+    # 画幅：**默认横屏 1920×1080**（信息密度优先：横屏能放下图表/表格/模块图，
+    # 见 docs/design/landscape-density.md）；要竖屏显式传 portrait/vertical/9:16。
+    # 主题不再跟随画幅（旧版 landscape 强绑 vllm-tech，横屏默认化后所有新片都会
+    # 被静默换成科技快讯风——主题回归 req.theme 或 midnight，需要 vllm-tech 显式传）。
+    orient = str(req.get("orientation") or "landscape").lower()
+    landscape = orient in ("landscape", "wide", "16:9")
+    portrait = orient in ("portrait", "vertical", "9:16")
+    if not landscape and not portrait:
+        landscape = True  # 未知值按横屏处理，与默认一致
     cfg = {
         "title": title,
         "subtitle": str(req.get("sub") or "").strip(),
-        "theme": req.get("theme") or ("vllm-tech" if landscape else "midnight"),
+        "theme": req.get("theme") or "midnight",
         "voice": {"preset": req.get("voice") or "yunxi"},
         "fps": 30,
         "size": [1920, 1080] if landscape else [1080, 1920],

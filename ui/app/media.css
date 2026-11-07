@@ -5,6 +5,10 @@
    ============================================================ */
 
 /* ---------------------------------------------------------------- 顶栏 */
+/* 顶栏分组：工程组 · NL 指令栏 · 撤销重做导出——间距一致、视觉分层 */
+.ctlgroup { display: flex; align-items: center; gap: 5px; }
+.nlbar { flex: 1 1 0; max-width: 520px; min-width: 200px; }
+
 .mtag {
   font: 11px/1 var(--mono); color: var(--ink2); letter-spacing: .06em;
   border: 1px solid var(--line2); border-radius: 999px; padding: 4px 9px;
@@ -67,7 +71,7 @@
 }
 .mcard .th {
   width: 76px; height: 46px; border-radius: 4px; flex: none;
-  background: #000 center/cover no-repeat;
+  background: var(--bg0, #0b0f18) center/cover no-repeat;
 }
 .mcard .inf { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 3px; }
 .mcard .nm {
@@ -172,6 +176,116 @@
   display: flex; flex-direction: column; min-height: 0;
 }
 .mins .sect { border-bottom: 1px solid var(--line); padding: 13px 14px 15px; }
+/* 折叠区（指令日志/成品）：渐进披露——粗剪时它们是背景信息 */
+.mins details.fold { padding: 0; }
+.mins details.fold summary {
+  list-style: none; display: flex; align-items: center; gap: 8px;
+  padding: 13px 14px; cursor: pointer; user-select: none;
+  font: 650 11px/1 var(--sans); color: var(--ink2); letter-spacing: .12em;
+}
+.mins details.fold summary::-webkit-details-marker { display: none; }
+.mins details.fold summary::before { content: "▸"; font-size: 9px; color: var(--ink3); }
+.mins details.fold[open] summary::before { content: "▾"; }
+.mins details.fold summary::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+.mins details.fold[open] summary { border-bottom: 1px solid var(--line); }
+.mins details.fold > .nllog,
+.mins details.fold > .rlist { max-height: 240px; overflow-y: auto; padding: 10px 14px 14px; }
+.mins details.fold > .rlist { flex: none; }
+
+/* ---------------------------------------------------------------- 导出弹层（常规化） */
+.excards { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.excard {
+  display: flex; flex-direction: column; gap: 4px; text-align: left;
+  background: var(--bg0); border: 1px solid var(--line2); border-radius: 9px;
+  padding: 10px 12px; cursor: pointer; transition: border-color .12s, background .12s;
+}
+.excard b { font: 700 12.5px/1.3 var(--sans); color: var(--ink0); }
+.excard span { font: 11px/1.5 var(--sans); color: var(--ink2); }
+.excard:hover { border-color: var(--ink3); }
+.excard[aria-checked="true"] {
+  border-color: var(--accent); background: var(--accent-soft);
+}
+.excard[aria-checked="true"] b { color: var(--accent); }
+.exwarn {
+  margin-top: 7px; font: 11px/1.6 var(--sans); color: var(--warn);
+}
+.explain { margin-top: 12px; border: 1px solid var(--line); border-radius: 8px; }
+.explain summary {
+  list-style: none; display: flex; align-items: center; gap: 6px;
+  padding: 8px 12px; cursor: pointer; user-select: none;
+  font: 11.5px/1 var(--sans); color: var(--ink2);
+}
+.explain summary::-webkit-details-marker { display: none; }
+.explain summary::before { content: "▸"; font-size: 9px; color: var(--ink3); }
+.explain[open] summary::before { content: "▾"; }
+.explain[open] summary { border-bottom: 1px solid var(--line); }
+.explain ul { margin: 8px 0; padding: 2px 12px 10px 26px; }
+.explain li { font: 11px/1.8 var(--sans); color: var(--ink2); }
+.explain code { font-family: var(--mono); color: var(--ink1); }
+
+/* 预览空态引导：有素材、未播放、t=0 时提示播放键位（主任务第一眼） */
+.stagehint {
+  position: absolute; left: 50%; top: 46%; transform: translate(-50%, -50%);
+  display: flex; align-items: center; gap: 4px;
+  font: 12.5px/1 var(--sans); color: var(--ink1, #E8EEF9);
+  background: rgba(10, 14, 26, .72); border: 1px solid var(--line2, #3a4557);
+  border-radius: 999px; padding: 9px 16px;
+  backdrop-filter: blur(4px); pointer-events: none;
+}
+.stagehint b {
+  color: var(--accent, #3DE8FF); font-weight: 800;
+  padding: 1px 5px; background: rgba(61, 232, 255, .12); border-radius: 4px;
+}
+.stagehint[hidden] { display: none; }
+
+/* ---------------------------------------------------------------- 上传队列面板 */
+#upPanel {
+  position: fixed; right: 16px; bottom: 64px; width: 300px; z-index: 900;
+  background: var(--bg1); border: 1px solid var(--line2); border-radius: 10px;
+  box-shadow: 0 14px 36px #000c; padding: 10px 12px;
+}
+.uphead { font: 650 11.5px/1 var(--sans); color: var(--ink0); margin-bottom: 8px; }
+.uprows { display: grid; gap: 6px; max-height: 220px; overflow-y: auto; }
+.uprow { display: flex; align-items: center; gap: 8px; font: 11px/1 var(--sans); }
+.uprow .upname {
+  min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: var(--ink1);
+}
+.uprow .upbar {
+  flex: none; width: 72px; height: 5px; border-radius: 3px;
+  background: var(--bg0); overflow: hidden;
+}
+.uprow .upbar i { display: block; height: 100%; background: var(--accent);
+  transition: width .15s; }
+.uprow .uppct { flex: none; width: 34px; text-align: right; font: 10px/1 var(--mono);
+  color: var(--ink2); }
+.uprow.ok .uppct { color: var(--ok); }
+.uprow.bad .upname, .uprow.bad .uppct { color: var(--bad); }
+
+/* ---------------------------------------------------------------- 重复素材弹层 */
+.duphint { font: 11.5px/1.7 var(--sans); color: var(--ink2); margin-bottom: 10px; }
+.dupgroup { border: 1px solid var(--line); border-radius: 8px; margin-bottom: 10px; overflow: hidden; }
+.dupkey {
+  padding: 7px 12px; font: 650 10.5px/1 var(--sans); color: var(--ink2);
+  background: var(--bg2); border-bottom: 1px solid var(--line); letter-spacing: .06em;
+}
+.dupitem {
+  display: flex; align-items: center; gap: 10px; padding: 8px 12px;
+  font: 12px/1.4 var(--sans); color: var(--ink1); cursor: pointer;
+}
+.dupitem + .dupitem { border-top: 1px solid var(--line); }
+.dupitem:hover { background: var(--bg2); }
+.dupitem input { accent-color: var(--accent); }
+.dupitem input:disabled { cursor: default; }
+.dupitem.keep { background: var(--accent-soft); }
+.dupname { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dupmeta { flex: none; font: 10px/1 var(--mono); color: var(--ink2); }
+.duptag {
+  flex: none; font: 600 10px/1 var(--sans); padding: 3px 7px; border-radius: 999px;
+  background: var(--bg0); color: var(--ink2);
+}
+.dupitem.keep .duptag { background: #34d3991f; color: var(--ok); }
+.dupitem:not(.keep) .duptag { background: #f871711f; color: var(--bad); }
 .mins .sect.grow { flex: 1; min-height: 0; display: flex; flex-direction: column; border-bottom: 0; }
 .mins h3 {
   margin: 0 0 10px; font: 650 11px/1 var(--sans); color: var(--ink2);
@@ -242,6 +356,8 @@
   background: var(--accent-soft);
 }
 .tlsep { width: 1px; height: 16px; background: var(--line2); margin: 0 3px; }
+/* 图标按钮（?）：单字符命令，宽度稳定 */
+.tltools .tbtn.iconbtn { width: 26px; padding: 5px 0; text-align: center; font-weight: 800; }
 /* 吸附参考线：拖动/裁剪吸附瞬间出现，标出吸附到了哪个点 */
 .snapline {
   position: absolute; top: 0; bottom: 0; width: 0; z-index: 5;
@@ -262,6 +378,12 @@
   padding: 7px 10px; font: 12.5px/1.4 var(--sans);
 }
 .libsearch:focus { outline: none; border-color: var(--accent); }
+.libsort {
+  background: var(--bg0, #0b0f18); color: var(--ink1, #E8EEF9);
+  border: 1px solid var(--line2, #3a4557); border-radius: 7px;
+  padding: 7px 8px; font: 12px/1.3 var(--sans, sans-serif);
+}
+.libsort:focus { outline: none; border-color: var(--accent); }
 .libsearch::placeholder { color: var(--ink3); }
 
 /* --------------------------------------------------- 素材卡悬停预览（剪映式：停住即自动试播） */
@@ -314,6 +436,19 @@
   .topbar .grow { display: none; }
   .nlbar { order: 9; flex-basis: 100%; min-width: 0; }
   .transport { flex-wrap: wrap; }
+/* 主音量（走带条右侧）：喇叭按钮 + 细滑杆 */
+.transport #btnVol {
+  background: none; border: 0; color: var(--ink2); cursor: pointer;
+  width: 26px; height: 26px; padding: 0; display: grid; place-items: center;
+  border-radius: 6px;
+}
+.transport #btnVol:hover { color: var(--ink0); background: var(--bg2); }
+.transport #btnVol svg { width: 16px; height: 16px; }
+.transport #vol { width: 70px; accent-color: var(--accent); }
+/* 无缝换段闪现：动作发生才说一句（1.2s 自动收） */
+.pill.swap { color: var(--accent); border-color: var(--accent); font-weight: 700;
+  animation: swapin .18s ease-out; }
+@keyframes swapin { from { opacity: 0; transform: translateY(3px); } }
   #tabCut.active {
     grid-template-columns: 100%;
     grid-template-rows: 200px minmax(160px, 240px) 216px;
@@ -321,3 +456,22 @@
   }
   .mins { border-left: 0; border-top: 1px solid var(--line); }
 }
+
+/* ---- 剧本体检（scorebox）：向导阶段②/③的打分条 ------------------- */
+.scorebox {
+  margin-top: 14px; padding: 12px 14px;
+  border: 1px solid var(--line); border-radius: 10px;
+  background: var(--panel, #12161f);
+  font-size: 12.5px; color: var(--ink1, #E8EEF9);
+}
+.scorebox .scorehead { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.scorebox .scorehead b { font-size: 20px; font-weight: 800; letter-spacing: .01em; }
+.scorebox .scorehead b.ok   { color: #58D68D; }
+.scorebox .scorehead b.mid  { color: #F5B942; }
+.scorebox .scorehead b.low  { color: #F06060; }
+.scorebox .scorehead .spill { color: var(--dim, #93A0B8); font-weight: 600; }
+.scorebox .scorehead .sgrow { flex: 1; }
+.scorebox .scorehead .snote { font-size: 11px; color: var(--dim, #93A0B8); }
+.scorebox ul { margin: 8px 0 0; padding-left: 2px; list-style: none; }
+.scorebox li { margin-top: 4px; color: #F3C9CB; line-height: 1.5; }
+.scorebox .sallgood { margin-top: 8px; color: #9FE0BC; }

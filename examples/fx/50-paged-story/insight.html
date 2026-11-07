@@ -1,0 +1,165 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<!-- 50-paged-story / insight：揭秘浪费。显存地图 100 格：先全亮（预留），
+     再逐行扫出真实用量（蓝色）与空转（琥珀斜纹），右侧利用率大数字滚动 100→21%。
+     数据锚点：vLLM 论文实测有效利用率 20.4%–38.2%。seek(t) 确定性。 -->
+<style>
+  html,body{margin:0;padding:0;overflow:hidden;background:var(--bg);
+    -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+  :root{--bg:#F7F8FA;--accent:#30A2FF;--accentT:#1574CC;--amber:#FDB515;--amberT:#C4800A;
+        --ink:#15171C;--dim:#8A94A6;--line:#E2E7EF;--cellbg:#E7EBF2;--paper:#FFFFFF;
+        --waste:rgba(253,181,21,.42)}
+  #stage{position:relative;width:100vw;height:100vh;font-family:"Helvetica Neue",Helvetica,
+         Arial,-apple-system,"PingFang SC","Noto Sans SC",sans-serif;color:var(--ink)}
+  #bgGrid{position:absolute;inset:0;
+    background-image:linear-gradient(to right,rgba(21,23,28,.045) 1px,transparent 1px),
+                     linear-gradient(to bottom,rgba(21,23,28,.03) 1px,transparent 1px);
+    background-size:calc(100vw/24) calc(100vh/8)}
+  header{position:absolute;left:4vw;right:40vw;top:5vh;display:flex;align-items:center;
+         gap:1vw;font-weight:600;font-size:2.2vh;color:var(--dim)}
+  .chip{display:inline-block;padding:.85vh 1.1vh;border-radius:.7vh;font-weight:800;
+        font-size:2.1vh;letter-spacing:.12em;transform:scale(.7);opacity:0}
+  .chip.amber{background:var(--amber);color:#fff}
+  .chip.ghost{border:1px solid var(--line);color:var(--dim);background:var(--paper)}
+  .grow{flex:1}
+  #title{position:absolute;left:4vw;top:14.5vh;font-weight:800;font-size:4.6vh;
+         letter-spacing:-.01em;clip-path:inset(0 100% 0 0)}
+  #map{position:absolute;left:4vw;top:23vh;width:47vw}
+  .mrow{display:flex;align-items:center;gap:.8vw;margin-bottom:1.5vh;opacity:0}
+  .mname{width:6.5vw;font-weight:800;font-size:2.2vh;color:var(--dim);text-align:right}
+  .mcells{flex:1;display:grid;grid-template-columns:repeat(20,1fr);gap:.45vh}
+  .mc{aspect-ratio:1/.92;border-radius:14%;background:var(--cellbg);
+      box-shadow:inset 0 0 0 1px rgba(21,23,28,.05)}
+  .mc.res{background:var(--accent)}
+  .mc.waste{background:repeating-linear-gradient(-45deg,var(--waste) 0 .45vh,
+      rgba(253,181,21,.1) .45vh .9vh)}
+  .mc.dimmed{background:#D9E0EA}
+  #legend{position:absolute;left:11.2vw;top:64.5vh;display:flex;gap:1.6vw;font-weight:700;
+          font-size:2.1vh;color:var(--dim);opacity:0}
+  .lg{display:flex;align-items:center;gap:.5vw}
+  .sw{width:1.6vh;height:1.6vh;border-radius:.4vh}
+  .sw.a{background:var(--accent)}.sw.b{background:var(--amber)}.sw.c{background:#D9E0EA}
+  /* 右：利用率账单 */
+  #bill{position:absolute;right:4vw;top:19vh;width:38vw;text-align:left;opacity:0}
+  #bill .lab{font-weight:800;font-size:2.6vh;color:var(--dim);letter-spacing:.1em}
+  #pct{font-weight:900;font-size:19vh;line-height:1.04;letter-spacing:-.045em;
+       color:var(--ink);font-variant-numeric:tabular-nums}
+  #pct em{font-style:normal;color:var(--accentT)}
+  #pctbar{position:relative;height:2.6vh;background:var(--cellbg);border-radius:1.3vh;
+          margin-top:1.2vh;overflow:hidden}
+  #pctfill{position:absolute;left:0;top:0;bottom:0;width:100%;
+           background:linear-gradient(90deg,var(--accentT),var(--accent));border-radius:1.3vh}
+  #pctmark{position:absolute;left:20.4%;top:-.9vh;bottom:-.9vh;width:.4vh;background:var(--amberT);
+           opacity:0}
+  #bill .src{margin-top:2vh;font-weight:600;font-size:2vh;color:var(--dim)}
+  #stamp{position:absolute;right:4vw;top:62.5vh;display:flex;gap:1vw;opacity:0}
+  #stamp .chip{opacity:1;transform:none}
+  /* 底部大论点 */
+  #verdict{position:absolute;left:4vw;top:50vh;font-weight:900;font-size:7.2vh;
+           line-height:1.1;letter-spacing:-.02em;color:var(--ink);
+           clip-path:inset(0 100% 0 0);white-space:nowrap}
+  #verdict em{font-style:normal;color:var(--amberT)}
+  footer{position:absolute;left:4vw;right:4vw;bottom:4.6vh;display:flex;align-items:center;
+         gap:1.4vw;font-weight:600;font-size:2vh;color:var(--dim);opacity:0}
+  #frule{flex:1;height:1px;background:var(--line)}
+  #pageno{font-weight:800;color:var(--ink)}
+</style></head>
+<body>
+<div id="stage">
+  <div id="bgGrid"></div>
+  <header>
+    <span id="kick" class="chip amber">查账 AUDIT</span>
+    <span id="crumb">传统服务 · 按最大长度预留</span>
+    <span class="grow"></span>
+    <span id="q1" class="chip ghost">一张显存地图</span>
+  </header>
+  <div id="title">给 KV 缓存记一笔账：预留 100，实用于几？</div>
+  <div id="map"></div>
+  <div id="legend">
+    <span class="lg"><span class="sw a"></span>真实在用</span>
+    <span class="lg"><span class="sw b"></span>预留却空转</span>
+    <span class="lg"><span class="sw c"></span>尚未轮到</span>
+  </div>
+  <div id="bill">
+    <div class="lab">有效利用率 EFFECTIVE</div>
+    <div id="pct"><em id="pctN">100</em>.0<span style="font-size:9vh">%</span></div>
+    <div id="pctbar"><div id="pctfill"></div><div id="pctmark"></div></div>
+    <div class="src">vLLM 论文实测区间：<b style="color:var(--ink)">20.4% – 38.2%</b>（SOSP 2023）</div>
+  </div>
+  <div id="stamp">
+    <span class="chip amber">预留 = 最大长度</span>
+    <span class="chip" style="background:var(--ink);color:#fff">浪费 = 碎片 + 保留</span>
+  </div>
+  <div id="verdict">大半显存，在<em>陪跑</em></div>
+  <footer>
+    <span>Efficient Memory Management for LLM Serving · SOSP 2023</span><div id="frule"></div>
+    <span>03 / 07</span>
+  </footer>
+</div>
+<script>
+const DURATION = 6.2;
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const rev=(t,s,d)=>clamp((t-s)/d,0,1);
+const eo=p=>1-Math.pow(1-p,3);
+function hash32(s){let h=2166136261;for(let i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,16777619)>>>0;}return h>>>0;}
+function rng(seed){let s=seed>>>0;return()=>{s^=s<<13;s^=s>>>17;s^=s<<5;s>>>=0;return s/4294967296;};}
+
+// 5 行 × 20 格：每行真实用量 20%~40%（哈希决定），其余先亮蓝后翻空转
+const NAMES=["请求 A","请求 B","请求 C","请求 D","请求 E"];
+const map=document.getElementById("map");
+const rr=rng(hash32("paged-audit-map"));
+const rowspans=[];
+NAMES.forEach((n,i)=>{
+  const row=document.createElement("div");
+  row.className="mrow";
+  const cells=document.createElement("div");
+  cells.className="mcells";
+  const used=Math.round(4+rr()*4);        // 4~8 / 20 = 20%~40%
+  const els=[];
+  for(let j=0;j<20;j++){
+    const c=document.createElement("div");
+    c.className="mc";
+    c.dataset.used=(j<used)?"1":"0";
+    cells.appendChild(c);els.push(c);
+  }
+  row.innerHTML=`<div class="mname">${n}</div>`;
+  row.appendChild(cells);
+  map.appendChild(row);
+  rowspans.push({row,els,used,t0:.5+i*.26});
+});
+const $=id=>document.getElementById(id);
+window.__fx={duration:DURATION,seek(t){
+  const pop=p=>{const k=eo(rev(t,p,.35));return`opacity:${k};transform:scale(${.7+.3*k})`;};
+  $("kick").style.cssText=pop(.04);
+  $("crumb").style.opacity=eo(rev(t,.14,.35));
+  $("q1").style.cssText=pop(.26);
+  $("title").style.clipPath=`inset(0 ${100*(1-eo(rev(t,.38,.55)))}% 0 0)`;
+  $("bill").style.opacity=eo(rev(t,.7,.5));
+  // 行：先整行点亮（预留），再扫描翻脸（在用/空转/未轮到）
+  rowspans.forEach((r,i)=>{
+    r.row.style.opacity=eo(rev(t,r.t0,.4));
+    const fill=eo(rev(t,r.t0+.16,.44));
+    r.els.forEach((c,j)=>{
+      if(j<20*fill)c.classList.add("res");
+      const sweep=eo(rev(t,r.t0+1.7+i*.3+j*.03,.26));
+      if(sweep>0){
+        if(c.dataset.used==="1")c.classList.add("res");
+        else{c.classList.remove("res");c.classList.add("waste");}
+      }
+      c.style.opacity=c.classList.contains("res")?1:.96;
+    });
+  });
+  // 利用率滚动：3.2s 起从 100 → 21
+  {const k=eo(rev(t,2.0,2.5));
+   const v=100-79*k;
+   $("pctN").textContent=v.toFixed(0);
+   $("pctfill").style.width=v+"%";
+   $("pct").style.color=v<40?"var(--ink)":"var(--ink)";
+   $("pctmark").style.opacity=rev(t,3.6,.5);}
+  $("legend").style.opacity=eo(rev(t,4.1,.45));
+  $("stamp").style.opacity=eo(rev(t,4.5,.45));
+  $("verdict").style.clipPath=`inset(0 ${100*(1-eo(rev(t,4.8,.65)))}% 0 0)`;
+  document.querySelector("footer").style.opacity=eo(rev(t,.7,.5));
+}};
+window.__fx.seek(0);
+</script></body></html>

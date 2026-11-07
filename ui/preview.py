@@ -1020,6 +1020,65 @@ def _safe_name(name):
     return re.sub(r'[\\/:*?"<>|\r\n]', "_", base)
 
 
+def _unique_media_name(name):
+    """同名素材自动加序号（Kimi.mp4 → Kimi 2.mp4）：上传 / 重命名 / 向导出片
+    共用，杜绝"同名文件静默重复入库"（测试中三次观察到 3 份同名素材）。"""
+    name = _safe_name(name).strip() or "素材"
+    root, ext = os.path.splitext(name)
+    existing = {m.get("name") for m in _media_all()}
+    if name not in existing:
+        return name
+    n = 2
+    while f"{root} {n}{ext}" in existing:
+        n += 1
+    return f"{root} {n}{ext}"
+
+
+def _media_delete_files(mid):
+    """删素材本体 + 元数据 + 缩略图缓存。时间线引用由调用方过滤。"""
+    fp = _media_path(mid)
+    if not fp:
+        return False
+    os.unlink(fp)
+    meta = os.path.join(MEDIA_FILES, mid + ".json")
+    if os.path.exists(meta):
+        os.unlink(meta)
+    for f in os.listdir(MEDIA_THUMBS):
+        if f.startswith(mid + "_"):
+            try:
+                os.unlink(os.path.join(MEDIA_THUMBS, f))
+            except OSError:
+                pass
+    return True
+
+
+def _style_fx_colors(style):
+    """风格解析结果 → fx 模板颜色参数（BG/INK/ACCENT/AMBER/DIM/LINE/CELLBG）。
+    视频里浅底刺眼（用户"白花花"反馈）：浅色主题一律压成深底，取色板里的
+    强调/正文/点缀做信号色。无 style 或无色板时返回 None（用模板自带默认）。"""
+    if not isinstance(style, dict) or not (style.get("palette") or []):
+        return None
+    pal = [str(c) for c in (style.get("palette") or [])[:5] if re.match(r"^#[0-9a-fA-F]{6}$", str(c))]
+    while len(pal) < 4:
+        pal.append("#3DE8FF")
+    def _lum(h):
+        h = h.lstrip("#")
+        r, g, b = (int(h[i:i + 2], 16) for i in (0, 2, 4))
+        return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255
+    bg, accent, ink, amber = pal[0], pal[1], pal[2], pal[3]
+    if _lum(bg) > 0.55:                       # 浅底 → 压成深底，浅底原色转亮字
+        bg, ink = "#0A0E1A", pal[0]
+    return {"BG": bg, "INK": ink, "ACCENT": accent, "AMBER": amber,
+            "DIM": "#7E8FAC", "LINE": "#D6E0F014", "CELLBG": "#3DE8FF14"}
+
+
+def _media_fingerprint(m):
+    """重复素材指纹：体积 + 时长(2 位小数) + 分辨率。同一文件多次上传必然全同；
+    不同素材四元全同的概率可忽略（够用且零成本——算内容哈希要遍历大文件）。"""
+    return (m.get("size"), round(float(m.get("dur") or 0), 2),
+            m.get("w"), m.get("h"))
+
+
 def _media_register(src, orig_name):
     """把一个本地视频收进素材池，返回它的 meta。复制（不动原文件）。"""
     ext = os.path.splitext(orig_name)[1].lower() or ".mp4"
@@ -1030,7 +1089,7 @@ def _media_register(src, orig_name):
         mid = f"m{_MEDIA_SEQ[0]}"
     dst = os.path.join(MEDIA_FILES, mid + ext)
     shutil.copy2(src, dst)
-    meta = {"id": mid, "name": _safe_name(orig_name), "ext": ext,
+    meta = {"id": mid, "name": _unique_media_name(orig_name), "ext": ext,
             "size": os.path.getsize(dst), "at": time.strftime("%Y-%m-%d %H:%M:%S")}
     try:
         meta.update(_probe_video(dst))
@@ -1141,10 +1200,14 @@ def _proj_list():
 
 def _tl_save(clips, name=None):
     """落盘活动时间线。每次保存都镜像一份工程副本并写历史快照——
-    服务端撤销就靠这串快照（保留 40 份，和剪辑台的 history 同思路）。"""
+    服务端撤销就靠这串快照（保留 40 份，和剪辑台的 history 同思路）。
+    内容与当前完全相同的保存（无效 fIn=0、去抖掉的开/关对等）**不写快照**：
+    否则相邻重复快照会让一次 ⌘Z 撤销落空（用户要按两次才见效）。"""
     with _TL_LOCK:
         cur = _tl_load()
         nm = _safe_name(name or cur.get("name") or "工作台").rstrip(".") or "工作台"
+        same_clips = (json.dumps(clips, ensure_ascii=False, sort_keys=True) ==
+                      json.dumps(cur.get("clips") or [], ensure_ascii=False, sort_keys=True))
         data = {"name": nm, "clips": clips, "rev": int(cur.get("rev") or 0) + 1,
                 "at": time.strftime("%Y-%m-%d %H:%M:%S")}
         json.dump(data, open(MEDIA_TL, "w", encoding="utf-8"),
@@ -1152,6 +1215,8 @@ def _tl_save(clips, name=None):
         try:
             json.dump(data, open(_proj_path(nm), "w", encoding="utf-8"),
                       ensure_ascii=False, indent=1)
+            if same_clips:
+                return data        # 无变化：不消耗历史快照
             hdir = os.path.join(MEDIA_HISTORY, nm)
             os.makedirs(hdir, exist_ok=True)
             hp = os.path.join(hdir, f"r{data['rev']:06d}.json")
@@ -1183,10 +1248,13 @@ def _tl_switch(name):
 
 
 def _tl_undo():
-    """回到上一个历史快照（服务端撤销；重做仍只在前端）。"""
+    """回到上一个**与当前不同**的历史快照（服务端撤销；重做仍只在前端）。
+    跳过与当前内容相同的快照——产生当前状态的保存自己也有快照，
+    不跳过的话一次 ⌘Z 会落在相同状态上（按了没反应）。"""
     with _TL_LOCK:
         cur = _tl_load()
         rev = int(cur.get("rev") or 0)
+        cur_sig = json.dumps(cur.get("clips") or [], ensure_ascii=False, sort_keys=True)
         hdir = os.path.join(MEDIA_HISTORY, _proj_name(cur))
         if not os.path.isdir(hdir):
             return None
@@ -1198,8 +1266,12 @@ def _tl_undo():
         if not prevs:
             return None
         prevs.sort(reverse=True)
-        data = json.load(open(os.path.join(hdir, prevs[0][1]), encoding="utf-8"))
-        return _tl_save(data.get("clips") or [], cur.get("name"))
+        for _, f in prevs:
+            data = json.load(open(os.path.join(hdir, f), encoding="utf-8"))
+            if json.dumps(data.get("clips") or [], ensure_ascii=False,
+                          sort_keys=True) != cur_sig:
+                return _tl_save(data.get("clips") or [], cur.get("name"))
+        return None
 
 
 def _import_paths(paths, scan_dirs):
@@ -1730,6 +1802,7 @@ def _wizard_view(d):
     return {
         "id": d["id"], "mode": d.get("mode"), "goal": d.get("goal"),
         "url": d.get("url"), "link_title": d.get("link_title"),
+        "link_len": len(d.get("link_text") or ""),
         "orientation": d.get("orientation"), "name": d.get("name"),
         "shots": [{"i": s["i"], "text": s.get("text"), "dur": s.get("dur"),
                    "note": s.get("note"),
@@ -1770,7 +1843,8 @@ def _fetch_page_text(url, cap=6000):
 
 
 def _wizard_script_shots(d):
-    """LLM 依目标（+链接正文）出分镜；未配置/解析失败都抛异常，前端如实显示。"""
+    """LLM 依目标（+链接正文）出分镜；LLM 不可用时退到确定性三段式兜底，
+    保证「一句话」零配置也能出片（产品承诺：规则模式一样能用）。"""
     src = d.get("goal") or ""
     if d.get("link_title"):
         src = f"标题：{d['link_title']}\n内容摘录：{(d.get('link_text') or '')[:2500]}"
@@ -1780,11 +1854,25 @@ def _wizard_script_shots(d):
     style = d.get("style") or {}
     if style.get("prompt"):
         user += f"\n风格基调（分镜的画面描述要遵守）：{style['prompt']}"
-    raw = _llm_complete(_WIZ_SYS, user, timeout=90, max_tokens=1500)
-    m = re.search(r"\[.*\]", raw, re.S)
-    arr = json.loads(m.group(0)) if m else json.loads(raw)
-    if not isinstance(arr, list):
-        raise ValueError("模型输出不是分镜数组（点「换剧本」再来一版）")
+    try:
+        raw = _llm_complete(_WIZ_SYS, user, timeout=90, max_tokens=1500)
+        m = re.search(r"\[.*\]", raw, re.S)
+        arr = json.loads(m.group(0)) if m else json.loads(raw)
+        if not isinstance(arr, list):
+            raise ValueError("模型输出不是分镜数组（点「换剧本」再来一版）")
+        fallback = False
+    except RuntimeError:
+        fallback = True          # LLM 未配置/调用失败 → 规则兜底
+    if fallback:
+        core = re.split(r"[？?。,，：:]", src)[0].strip()[:32] or src[:32]
+        plan = [(src[:40], 4.0), (f"关键点：{core}", 4.0), (f"记住：{core}", 4.0)]
+        shots, total = [], 0.0
+        for text, dur in plan:
+            shots.append({"i": len(shots), "text": text,
+                          "note": "规则兜底：未配 LLM 的确定性三段式，文案可手改",
+                          "dur": dur, "html": None, "state": "none"})
+            total += dur
+        return shots
     shots, total = [], 0.0
     for it in arr[:4]:
         if not isinstance(it, dict):
@@ -1820,11 +1908,26 @@ def _wizard_shot_html(d, s):
     style = d.get("style") or {}
     if style.get("prompt"):
         user += f"\n视觉风格（必须遵守）：{style['prompt']}"
-    html = _fx_extract_html(_llm_complete(_FX_SYS_PROMPT, user))
+    if style.get("palette"):
+        user += ("\n配色（背景/强调/正文/点缀，页面颜色必须原样使用这些 hex，"
+                 "不得自选浅色底）：" + ", ".join(style["palette"][:5]))
     dd = os.path.join(_wizard_dir(), d["id"])
     os.makedirs(dd, exist_ok=True)
     fn = f"shot-{int(s['i'])}.html"
-    open(os.path.join(dd, fn), "w", encoding="utf-8").write(html)
+    try:
+        html = _fx_extract_html(_llm_complete(_FX_SYS_PROMPT, user))
+        open(os.path.join(dd, fn), "w", encoding="utf-8").write(html)
+    except RuntimeError:
+        # LLM 不可用 → fx 模板兜底（零 LLM）：pixel-title 参数化出画面，
+        # 品牌相关参数全部中性化（模板对空占位会自动隐藏），只换主文案与时长
+        from shortvideo import htmlfx as _hfx
+        fb_params = {"TITLE": (s.get("text") or "")[:36], "SUB": "",
+                     "KICKER": "短视频", "META": "视频工作台 · 自动生成",
+                     "VERSION": "", "LOGOS": [], "CHIPS": [],
+                     "DURATION": float(s.get("dur") or 4)}
+        fb_params.update(_style_fx_colors(d.get("style")) or {})
+        _hfx.gen_html("pixel-title", fb_params, os.path.join(dd, fn))
+        s["note"] = ((s.get("note") or "") + "（模板兜底画面）").strip()[:120]
     if not htmlfx.chrome_available():
         raise RuntimeError("找不到 Chrome/Chromium，无法截帧冒烟（可设 SV_CHROME）")
     cache = os.path.join(dd, ".frames")
@@ -1832,6 +1935,53 @@ def _wizard_shot_html(d, s):
     w, h = _wizard_dims(d)
     htmlfx.render_single(os.path.join(dd, fn), cache, 0.2, w, h)
     return fn
+
+
+def _wizard_score(did):
+    """剧本体检：阶段②就能打分，不必等成片——文案问题在最便宜的时刻暴露。
+
+    素材没有封面/成片，项目级维度（封面标题、deck 视觉、成片技术分）硬算
+    会把每条素材冤枉扣分，所以只把四个文案维度（钩子/节奏/信息密度/互动合规，
+    满分 70）归一到 0~100 作为「剧本分」；完整六维分一并列出做参考。
+    修复项原样透传（来自 docs/xhs-playbook.md 的阈值，可直接照着改词）。"""
+    d = _wizard_load(did)
+    shots_src = d.get("shots") or []
+    if not shots_src:
+        raise ValueError("草稿还没有分镜——先生成剧本再评分")
+    shots = []
+    for s in shots_src:
+        i = int(s.get("i") or 0)
+        shots.append({"id": "hook" if i == 0 else f"s{i}",
+                      "narration": str(s.get("text") or ""),
+                      "min_dur": float(s.get("dur") or 4.0)})
+    goal = str(d.get("goal") or d.get("link_title") or "")
+    cfg = {"shots": shots,
+           "publish_title": (goal[:22] if goal else "工作台素材"),
+           "cover": {"headline": [goal[:6] or "素材"], "highlight": [],
+                     "sub": "", "tags": [], "cta": ""},
+           "transition": {"type": "fade"},
+           "disclosure": "AI 生成素材",
+           "deck": {s["id"]: {"kind": "fx"} for s in shots}}
+    import score as _score
+    fns = (("钩子", _score.score_hook), ("节奏", _score.score_rhythm),
+           ("信息密度", _score.score_info), ("互动合规", _score.score_engage))
+    rows = []
+    def _miss(dim, _got, _mx, msg):
+        rows.append({"dim": dim, "msg": msg, "pass": False})
+    def _good(dim, msg):
+        rows.append({"dim": dim, "msg": msg, "pass": True})
+    got = mx = 0.0
+    for dim, fn in fns:
+        g, m = fn(cfg, shots, _miss, _good)
+        got += g
+        mx += m
+    script_score = round(got / max(1.0, mx) * 100, 1)
+    grade = next(g for s, g in _score.GRADE if script_score >= s)
+    full = _score.run(cfg)
+    return {"script_score": script_score, "grade": grade,
+            "score_all": full["score"],
+            "rows": rows,
+            "dims_missing": ["视觉（deck 多样性）", "封面标题", "成片技术分"]}
 
 
 def _wizard_start(body):
@@ -1865,6 +2015,9 @@ def _wizard_start(body):
         params = body.get("params") or {}
         d["goal"] = str(body.get("goal") or params.get("TITLE") or tpl).strip()[:200]
         d["template"] = tpl          # 存下模板与参数：镜本改动后 ↻ 直接按参数重建，不依赖 LLM
+        style_colors = _style_fx_colors(body.get("style"))
+        if style_colors:
+            params.update(style_colors)   # 主题一致性优先：色板覆盖表单里的颜色项
         d["params"] = params
         dd = os.path.join(_wizard_dir(), d["id"])
         os.makedirs(dd, exist_ok=True)
@@ -2033,10 +2186,13 @@ def _wizard_render_job(jid, ex):
             fdir = os.path.join(work, f"s{k}")
             os.makedirs(fdir, exist_ok=True)
             hp = os.path.join(dd, s["html"])
+            # dpr=1：深色多层模板（辉光/clip-path/颗粒）在 dpr=2 的 2160×3840
+            # 软件光栅下会让 CDP captureScreenshot 挂起（实测逐段二分定位）；
+            # 输出本就是 1080×1920，dpr=1 细节已足够（观感即最终成片）。
             htmlfx.render_frames(hp, fdir, w, h, fps,
                                  t1=min(htmlfx.read_duration(hp),
                                         float(s.get("dur") or 5)),
-                                 dpr=2 if max(w, h) <= 1920 else 1, log=lambda _s: None)
+                                 dpr=1, log=lambda _s: None)
             seg = os.path.join(fdir, "seg.mp4")
             # dpr=2 超采样帧是物理 2× 分辨率：编码时缩回目标尺寸（否则成片 2160×3840）
             subprocess.run([ff, "-y", "-loglevel", "error",
@@ -2610,6 +2766,18 @@ class Handler(BaseHTTPRequestHandler):
                     if mt > bt:
                         best, bt = f[:-len(".content.json")], mt
             return self._send(200, {"slug": best})
+        if path == "/api/media/duplicates":
+            # 重复素材检测：体积+时长+分辨率 指纹分组，同组即重复候选
+            groups = {}
+            for m in _media_all():
+                if m.get("probe_error"):
+                    continue
+                groups.setdefault(_media_fingerprint(m), []).append({
+                    "id": m["id"], "name": m.get("name"), "dur": m.get("dur"),
+                    "w": m.get("w"), "h": m.get("h"), "size": m.get("size"),
+                    "folder": m.get("folder") or ""})
+            dups = [g for g in groups.values() if len(g) > 1]
+            return self._send(200, {"groups": dups})
         if path == "/api/media/list":
             tl = _tl_load()
             cfg = _llm_cfg()
@@ -2807,6 +2975,15 @@ fetch("/api/projects").then(r => r.json()).then(d => {
         if u.path == "/api/media/project":
             clips = body.get("clips")
             if not isinstance(clips, list):
+                # 诊断日志：正常前端永远发数组；真出现说明状态被异常污染
+                # 或传输层坏了。把现场打进 server.log 才能定位根因。
+                print(f"[media/project] 400 clips_type={type(clips).__name__} "
+                      f"clips_repr={repr(clips)[:120]} body_bytes={len(raw)} "
+                      f"hdr_cl={self.headers.get('Content-Length')} "
+                      f"hdr_ct={self.headers.get('Content-Type')} "
+                      f"referer={self.headers.get('Referer')} "
+                      f"ua={self.headers.get('User-Agent')} "
+                      f"from={self.client_address}", flush=True)
                 return self._send(400, {"error": "clips 要是数组"})
             clean = []
             for c in clips:
@@ -2829,24 +3006,29 @@ fetch("/api/projects").then(r => r.json()).then(d => {
             return self._send(200, {"ok": True, "timeline": _tl_load()})
         if u.path == "/api/media/delete":
             mid = str(body.get("id") or "")
-            fp = _media_path(mid)
-            if not fp:
+            if not _media_delete_files(mid):
                 return self._send(404, {"error": "unknown media"})
-            os.unlink(fp)
-            meta = os.path.join(MEDIA_FILES, mid + ".json")
-            if os.path.exists(meta):
-                os.unlink(meta)
-            for f in os.listdir(MEDIA_THUMBS):
-                if f.startswith(mid + "_"):
-                    try:
-                        os.unlink(os.path.join(MEDIA_THUMBS, f))
-                    except OSError:
-                        pass
             tl = _tl_load()
             kept = [c for c in (tl.get("clips") or []) if c.get("media") != mid]
             _tl_save(kept)
             return self._send(200, {"ok": True, "timeline": _tl_load(),
                                     "media": _media_all()})
+        if u.path == "/api/media/dedupe":
+            # 一键清理重复素材：每组保留一个，其余删除（时间线引用一并清）
+            keep = str(body.get("keep_id") or "")
+            removes = [str(x) for x in (body.get("remove_ids") or [])
+                       if str(x) and str(x) != keep]
+            if not removes:
+                return self._send(400, {"error": "没有要删除的重复素材"})
+            n = 0
+            for mid in removes:
+                if _media_delete_files(mid):
+                    n += 1
+            tl = _tl_load()
+            kept = [c for c in (tl.get("clips") or []) if c.get("media") not in removes]
+            _tl_save(kept)
+            return self._send(200, {"ok": True, "removed": n,
+                                    "timeline": _tl_load(), "media": _media_all()})
         if u.path == "/api/media/rename":
             # 只改元数据里的名字，不动 id 和文件本体——时间线按 id 引用，重命名不会断链。
             mid = str(body.get("id") or "")
@@ -2861,7 +3043,15 @@ fetch("/api/projects").then(r => r.json()).then(d => {
             if ext.lower() not in VIDEO_EXTS:
                 stem = raw  # 输入没带合法视频扩展名 → 原样当名字，保留原扩展名
                 ext = meta.get("ext") or ".mp4"
-            meta["name"] = (stem.strip() or "素材") + ext.lower()
+            new_name = (stem.strip() or "素材") + ext.lower()
+            others = {m.get("name") for m in _media_all() if m.get("id") != mid}
+            if new_name in others:
+                root2 = stem.strip() or "素材"
+                n = 2
+                while f"{root2} {n}{ext.lower()}" in others:
+                    n += 1
+                new_name = f"{root2} {n}{ext.lower()}"
+            meta["name"] = new_name
             json.dump(meta, open(os.path.join(MEDIA_FILES, mid + ".json"), "w",
                                  encoding="utf-8"), ensure_ascii=False, indent=1)
             return self._send(200, {"ok": True, "media": _media_all()})
@@ -3094,6 +3284,11 @@ fetch("/api/projects").then(r => r.json()).then(d => {
         if u.path == "/api/wizard/render":
             try:
                 return self._send(200, _wizard_render(str(body.get("id") or ""), body))
+            except Exception as e:  # noqa: BLE001
+                return self._send(400, {"error": f"{type(e).__name__}: {e}"})
+        if u.path == "/api/wizard/score":
+            try:
+                return self._send(200, _wizard_score(str(body.get("id") or "")))
             except Exception as e:  # noqa: BLE001
                 return self._send(400, {"error": f"{type(e).__name__}: {e}"})
         if u.path == "/api/fx/build":

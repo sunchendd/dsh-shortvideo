@@ -60,7 +60,7 @@ def _compare(img, t, dur, spec):
     left, right = spec.get("left") or {}, spec.get("right") or {}
     p = t / dur if dur else 1
     a1, a2 = _appear(p, 0.02), _appear(p, 0.12)
-    g = R.GUTTER
+    g = R.GRID["margin"] if R.LAND else R.GUTTER
     mid = R.W // 2
     top = int(R.H * 0.30)
     col_w = mid - g - 48
@@ -68,32 +68,39 @@ def _compare(img, t, dur, spec):
     for side, x0, a, col in ((left, g, a1, R.INK["0"]), (right, mid + 48, a2, R.ACCENT)):
         lab = str(side.get("label", ""))
         val = str(side.get("value", ""))
-        _mono(img, (x0, top), lab, 34, R.DIM, alpha=a)
-        vs = _fit_size(val, col_w, 210, min_size=84)
+        _mono(img, (x0, top), lab, R.fs(34), R.DIM, alpha=a)
+        vs = _fit_size(val, col_w, R.fs(210), min_size=R.fs(84))
         S.text(img, (x0, top + 64), val, vs, fill=col, bold=True, alpha=a, anchor="la")
         un = str(side.get("unit") or "")
         if un:
             S.text(img, (x0 + R.font(vs, bold=True).getlength(val) + 12, top + 64 + vs * 0.52),
-                   un, 48, fill=R.DIM, bold=True, alpha=a, anchor="la")
+                   un, R.fs(48), fill=R.DIM, bold=True, alpha=a, anchor="la")
         if side.get("note"):
-            S.text(img, (x0, top + 96 + vs), str(side["note"]), 36,
+            S.text(img, (x0, top + 96 + vs), str(side["note"]), R.fs(36),
                    fill=R.INK["300"], bold=False, alpha=a * 0.95, anchor="la")
 
     # 中间竖细线 + 一个小号 VS（不再是 70px 的"游戏感"VS）。
     # VS 要落在两个数字的视觉中线上，不是分隔线末端（实测贴底很怪）。
-    _hair(img, mid, top - 10, mid, top + 320, alpha=44 * min(a1, a2), width=2)
+    _hair(img, mid, top - 10, mid, top + int(R.fs(320)), alpha=44 * min(a1, a2), width=2)
     if a1 > 0.5 and a2 > 0.5:
-        _mono(img, (mid, top + 140), "VS", 26, R.INK["400"], anchor="ma")
+        _mono(img, (mid, top + int(R.fs(140))), "VS", R.fs(26), R.INK["400"], anchor="ma")
     if spec.get("note"):
         _note(img, spec["note"], alpha=_appear(p, 0.55))
 
 
 # ---------------------------------------------------------------- 因果链
 def _flow(img, t, dur, spec):
-    """竖向因果链：一条细导轨 + 节点，不用盒子。"""
+    """因果链：竖屏=竖向导轨；横屏=横向链条（A→B→C 从左到右逐级点亮）。
+
+    横屏走横链的原因：1080 高的画布竖排 3 节点每节点只分到 ~200px，
+    标题+说明放不下；而 1920 宽正好是 3~4 节点横排的甜区——宽度给元素。
+    spec.layout=="v" 可强制竖排（横屏也尊重）。
+    """
     items = spec.get("items") or []
     if not items:
         return
+    if R.LAND and str(spec.get("layout") or "") != "v":
+        return _flow_h(img, t, dur, spec)
     p = t / dur if dur else 1
     n = len(items)
     g = R.GUTTER
@@ -117,15 +124,73 @@ def _flow(img, t, dur, spec):
         # 节点
         S.panel(img, (rail_x - 9, y + 8, rail_x + 9, y + 26),
                 fill=tuple(R.ACCENT if last else R.INK["0"]), alpha=(235 if last else 120) * a, radius=9)
-        _mono(img, (rail_x + 46, y + 2), f"{i + 1:02d}", 26,
+        _mono(img, (rail_x + 46, y + 2), f"{i + 1:02d}", R.fs(26),
               R.ACCENT if last else R.INK["400"], alpha=a)
-        S.text(img, (rail_x + 120, y - 6), str(it.get("t", "")), 54,
+        S.text(img, (rail_x + 120, y - 6), str(it.get("t", "")), R.fs(54),
                fill=R.ACCENT if last else R.INK["0"], bold=True, alpha=a, anchor="la")
         if it.get("d"):
-            S.text(img, (rail_x + 120, y + 62), str(it["d"]), 34,
+            S.text(img, (rail_x + 120, y + 62), str(it["d"]), R.fs(34),
                    fill=R.INK["300"], bold=False, alpha=a * 0.95, anchor="la")
     if spec.get("note"):
-        _note(img, spec["note"], alpha=_appear(p, 0.7))
+        _note(img, spec.get("note"), alpha=_appear(p, 0.7))
+
+
+def _flow_h(img, t, dur, spec):
+    """横向因果链（横屏默认）：节点盒 + 箭头，终点盒强调描边；尾段扫光沿链走。"""
+    items = spec.get("items") or []
+    n = len(items)
+    p = t / dur if dur else 1
+    top, bottom, left, right = _band3()
+    gap = R.fs(72)
+    box_w = int(((right - left) - gap * (n - 1)) / max(1, n))
+    box_h = min(int(R.fs(240)), bottom - top)
+    cy = (top + bottom) / 2
+    y0 = cy - box_h / 2
+    for i, it in enumerate(items):
+        a = _appear(p, _seq_at(i, n, p), _fade_frac(dur))
+        if a <= 0:
+            continue
+        x = left + (box_w + gap) * i
+        last = i == n - 1
+        col = R.ACCENT if last else R.INK["0"]
+        S.panel(img, (x, y0, x + box_w, y0 + box_h), fill=(10, 14, 26),
+                alpha=0.6 * a, radius=16, outline=col, outline_w=3 if last else 2)
+        _mono(img, (x + R.fs(28), y0 + R.fs(20)), f"{i + 1:02d}",
+              R.fs(24), R.ACCENT if last else R.INK["400"], alpha=a)
+        # 文案：标题上、说明下，都留出内边距；长标题自动收缩
+        t_size = _fit_size(str(it.get("t", "")), box_w - R.fs(56), R.fs(44), min_size=R.fs(26))
+        if it.get("d"):
+            S.text(img, (x + R.fs(28), y0 + box_h * 0.40), str(it.get("t", "")),
+                   t_size, fill=R.ACCENT if last else R.INK["0"], bold=True,
+                   anchor="lm", alpha=a)
+            S.text(img, (x + R.fs(28), y0 + box_h * 0.70), str(it["d"]),
+                   R.fs(28), fill=R.INK["300"], bold=False, anchor="lm", alpha=a * 0.95)
+        else:
+            S.text(img, (x + R.fs(28), y0 + box_h * 0.55), str(it.get("t", "")),
+                   t_size, fill=R.ACCENT if last else R.INK["0"], bold=True,
+                   anchor="lm", alpha=a)
+        if i < n - 1:
+            ay = y0 + box_h / 2
+            S.arrow(img, (x + box_w + R.fs(10), ay), (x + box_w + gap - R.fs(10), ay),
+                    color=R.ACCENT if last else R.INK["200"],
+                    width=max(3, R.fs(4)), head=R.fs(15), alpha=0.85 * a)
+    # 尾段扫光：沿链从左到右缓缓走一遍（与竖版导轨点亮同一动机）
+    if spec.get("sweep", True) and p > 0.6 and n > 1:
+        span = box_w * n + gap * (n - 1)
+        sp = R.clamp((p - 0.6) / 0.4)
+        sx = left + sp * span
+        _hair(img, left, y0 + box_h + R.fs(24), min(right, sx),
+              y0 + box_h + R.fs(24), color=R.ACCENT, alpha=120, width=2)
+    if spec.get("note"):
+        _note(img, spec.get("note"), alpha=_appear(p, 0.7))
+
+
+def _band3():
+    """v3 同款内容区（deck3._band 的本地别名，避免循环 import）。"""
+    if R.LAND:
+        g = R.GRID
+        return g["content_top"], g["content_bottom"], g["margin"], R.W - g["margin"]
+    return int(R.H * 0.30), int(R.H * 0.78), R.GUTTER, R.W - R.GUTTER
 
 
 # ---------------------------------------------------------------- 编号清单
@@ -145,22 +210,32 @@ def _cards(img, t, dur, spec):
         return
     p = t / dur if dur else 1
     n = len(items)
-    g = R.GUTTER
-    row_h = min(260, int(R.H * 0.56 / max(1, n)))
-    top = int(R.H * 0.42 - row_h * n / 2)
+    g = R.GRID["margin"] if R.LAND else R.GUTTER
+    # 横屏 4 条以上走两列（宽度给元素：单列在 1920 宽下每行只剩标题在飞）
+    two_col = R.LAND and n >= 4
+    cols_n = 2 if two_col else 1
+    rows_n = math.ceil(n / cols_n)
+    row_h = min(R.fs(260), int(R.H * 0.56 / max(1, rows_n)))
+    col_w = (R.W - 2 * g - (R.fs(48) if two_col else 0)) / cols_n
+    top = int(R.H * 0.42 - row_h * rows_n / 2)
     for i, (title, desc) in enumerate(items):
         a = _appear(p, _seq_at(i, n, p), _fade_frac(dur))
         if a <= 0:
             continue
-        y = top + row_h * i
-        _mono(img, (g, y + 6), f"{i + 1:02d}", 30, R.ACCENT if i == n - 1 else R.INK["400"], alpha=a)
-        size = _fit_size(title, R.W - 2 * g - 110, 54, min_size=34)
-        S.text(img, (g + 96, y), title, size, fill=R.INK["0"], bold=True, alpha=a, anchor="la")
+        r_i, c_i = (i % rows_n, i // rows_n) if two_col else (i, 0)
+        x0 = g + (col_w + R.fs(48)) * c_i
+        y = top + row_h * r_i
+        _mono(img, (x0, y + 6), f"{i + 1:02d}", R.fs(30),
+              R.ACCENT if i == n - 1 else R.INK["400"], alpha=a)
+        size = _fit_size(title, col_w - 110, R.fs(54), min_size=R.fs(34))
+        S.text(img, (x0 + 96, y), title, size, fill=R.INK["0"], bold=True, alpha=a, anchor="la")
         if desc:
-            S.text(img, (g + 96, y + size + 14), desc, 32, fill=R.INK["300"],
+            S.text(img, (x0 + 96, y + size + 14), desc, R.fs(32), fill=R.INK["300"],
                    bold=False, alpha=a * 0.95, anchor="la")
-        if i < n - 1:
-            _hair(img, g + 96, y + row_h - 34, R.W - g, y + row_h - 34, alpha=26 * a)
+        below = top + row_h * (r_i + 1)
+        is_row_end = (i + 1) % rows_n == 0 or i == n - 1
+        if not is_row_end:
+            _hair(img, x0 + 96, below - 34, x0 + col_w, below - 34, alpha=26 * a)
     if spec.get("note"):
         _note(img, spec["note"], alpha=_appear(p, 0.7))
 
@@ -213,11 +288,13 @@ def head(img, label, a=1.0):
     """
     if a <= 0.02:
         return
-    g = R.GUTTER
-    y = 196
+    g = R.GRID["margin"] if R.LAND else R.GUTTER
+    # 页眉基线：竖屏 y=196（历史值，逐像素不变）；横屏走 GRID.title_y=150——
+    # 1080 高的画布上 196 偏低，内容区会被压到字幕区
+    y = R.GRID["title_y"] if R.LAND else 196
     S.panel(img, (int(g), y, int(R.W - g), y + 2),
             fill=tuple(R.INK["0"]), alpha=int(46 * a), radius=1)
-    _mono(img, (g, y - 44), label, 26, R.INK["400"], alpha=a)
+    _mono(img, (g, y - R.fs(44)), label, R.fs(26), R.INK["400"], alpha=a)
 
 
 REPLACEMENTS = {"compare": _compare, "flow": _flow, "cards": _cards, "stat": _stat}

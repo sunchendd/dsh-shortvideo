@@ -1,0 +1,40 @@
+{
+ "id": "w013858",
+ "mode": "sentence",
+ "orientation": "landscape",
+ "res": {
+  "w": 1920,
+  "h": 1080
+ },
+ "name": "",
+ "shots": [
+  {
+   "i": 0,
+   "text": "为什么 vLLM 的 PagedAttention 能把吞吐提一倍",
+   "note": "规则兜底：未配 LLM 的确定性三段式，文案可手改",
+   "dur": 4.0,
+   "html": null,
+   "state": "none"
+  },
+  {
+   "i": 1,
+   "text": "关键点：为什么 vLLM 的 PagedAttention 能把吞吐提一",
+   "note": "规则兜底：未配 LLM 的确定性三段式，文案可手改",
+   "dur": 4.0,
+   "html": null,
+   "state": "none"
+  },
+  {
+   "i": 2,
+   "text": "记住：为什么 vLLM 的 PagedAttention 能把吞吐提一",
+   "note": "规则兜底：未配 LLM 的确定性三段式，文案可手改",
+   "dur": 4.0,
+   "html": null,
+   "state": "none"
+  }
+ ],
+ "created": "2026-11-07 01:38:58",
+ "goal": "为什么 vLLM 的 PagedAttention 能把吞吐提一倍",
+ "updated": "2026-11-07 01:39:03",
+ "media": null
+}

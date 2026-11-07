@@ -382,7 +382,7 @@ def _child_encode(worker, segs, seg_path, renderer, w, h, fps, preset, crf, thre
     renderer 是父进程建好的 FrameRenderer，fork 后子进程直接用（转场帧按需自渲染）。
     """
     try:
-        R.W, R.H, R.FPS = w, h, fps
+        R.set_canvas(w, h, fps)
         ff = tts.ffmpeg_exe()
         pieces = renderer.pieces
         for k in segs:
@@ -987,7 +987,7 @@ def main():
             w, h = (int(x) for x in str(args.size).lower().split("x"))
         except ValueError:
             raise SystemExit(f"[x] --size 需要 WxH，收到 {args.size!r}")
-    R.W, R.H, R.FPS = w, h, fps
+    R.set_canvas(w, h, fps)
 
     topic = load_topic(args.topic)
     ctx = dict(cfg.get("ctx", {}))

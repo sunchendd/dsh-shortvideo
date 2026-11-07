@@ -1,0 +1,217 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<!-- 50-paged-story / solve：PagedAttention 机制演示。
+     上：两个请求的逻辑页链（连续编号，前 3 页共享=琥珀）；中：页表连线（DOM 实测定位）；
+     下：物理显存块（离散、留洞=虚影格）。块标签短码居中，避免窄块挤字。
+     全部由 t 参数化，逐帧可复现。 -->
+<style>
+  html,body{margin:0;padding:0;overflow:hidden;background:var(--bg);
+    -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+  :root{--bg:#F7F8FA;--accent:#30A2FF;--accentT:#1574CC;--amber:#FDB515;--amberT:#C4800A;
+        --ink:#15171C;--dim:#8A94A6;--line:#E2E7EF;--cellbg:#E7EBF2;--paper:#FFFFFF}
+  #stage{position:relative;width:100vw;height:100vh;font-family:"Helvetica Neue",Helvetica,
+         Arial,-apple-system,"PingFang SC","Noto Sans SC",sans-serif;color:var(--ink)}
+  #bgGrid{position:absolute;inset:0;
+    background-image:linear-gradient(to right,rgba(21,23,28,.045) 1px,transparent 1px),
+                     linear-gradient(to bottom,rgba(21,23,28,.03) 1px,transparent 1px);
+    background-size:calc(100vw/24) calc(100vh/8)}
+  header{position:absolute;left:4vw;right:40vw;top:5vh;display:flex;align-items:center;
+         gap:1vw;font-weight:600;font-size:2.2vh;color:var(--dim)}
+  .chip{display:inline-block;padding:.85vh 1.1vh;border-radius:.7vh;font-weight:800;
+        font-size:2.1vh;letter-spacing:.12em;transform:scale(.7);opacity:0}
+  .chip.amber{background:var(--amber);color:#fff}
+  .chip.blue{background:var(--accent);color:#fff}
+  .chip.ghost{border:1px solid var(--line);color:var(--dim);background:var(--paper)}
+  .grow{flex:1}
+  #title{position:absolute;left:4vw;top:13.6vh;font-weight:900;font-size:5.4vh;letter-spacing:-.015em;
+         clip-path:inset(0 100% 0 0);white-space:nowrap}
+  #title em{font-style:normal;color:var(--accentT)}
+  /* 逻辑页链 */
+  .lane{position:absolute;left:4vw;right:26vw;display:flex;align-items:center;gap:.8vw}
+  .lane .rlab{width:9vw;min-width:9vw;font-weight:800;font-size:2.1vh;color:var(--dim);
+              text-align:right;white-space:nowrap}
+  .lane .pages{display:flex;gap:.55vw;flex:1}
+  .pg{position:relative;flex:1;height:5vh;border-radius:.7vh;background:var(--paper);
+      border:1px solid var(--line);display:flex;align-items:center;justify-content:center;
+      font-weight:800;font-size:2vh;color:var(--dim);opacity:0;transform:translateY(-1.2vh)}
+  .pg.b{color:var(--accentT)}
+  .pg.shared{background:var(--amber);border-color:var(--amber);color:#fff}
+  #laneA{top:22.5vh}
+  #laneB{top:29.5vh}
+  #shareTag{position:absolute;left:14.4vw;top:28.2vh;font-weight:800;font-size:1.9vh;
+            color:var(--amberT);opacity:0;transform:scale(.85);white-space:nowrap}
+  /* 物理块行 */
+  #physWrap{position:absolute;left:4vw;right:4vw;top:40.5vh}
+  #physWrap .rlab{width:9vw;min-width:9vw;margin-bottom:1vh;font-weight:800;font-size:2.1vh;
+                  color:var(--dim);white-space:nowrap;text-align:right;display:inline-block}
+  #phys{display:grid;grid-template-columns:repeat(24,1fr);gap:.45vw;margin-top:.6vh}
+  .fb{position:relative;height:5.6vh;border-radius:.6vh;background:var(--cellbg);opacity:0}
+  .fb.occ{background:var(--accent)}
+  .fb.shared{background:var(--amber)}
+  .fb.free{background:transparent;box-shadow:inset 0 0 0 1px var(--line)}
+  .fb .tid{position:absolute;left:0;right:0;top:22%;text-align:center;font-weight:800;
+           font-size:1.6vh;color:#fff;letter-spacing:.02em}
+  /* 页表连线：SVG 铺满中段，端点由 DOM 实测（布局静态 → 确定性） */
+  #wires{position:absolute;left:13.4vw;right:26.4vw;top:28.2vh;height:13.4vh;pointer-events:none}
+  #wires svg{width:100%;height:100%;overflow:visible}
+  .w{fill:none;stroke:var(--accent);stroke-width:2;opacity:0;stroke-dasharray:4 6}
+  .w.s{stroke:var(--amber)}
+  /* 右侧要点卡 */
+  #pts{position:absolute;right:4vw;top:22.5vh;width:19.5vw;display:flex;flex-direction:column;gap:1.3vh}
+  .ptc{background:var(--paper);border:1px solid var(--line);border-radius:.9vh;
+       padding:1.4vh 1.2vh;opacity:0;transform:translateY(1.2vh);
+       box-shadow:0 1vh 2.2vh rgba(21,23,28,.05)}
+  .ptc b{display:block;font-size:2.4vh;font-weight:800;margin-bottom:.4vh}
+  .ptc b i{font-style:normal;color:var(--accentT)}
+  .ptc span{font-size:1.85vh;color:var(--dim);font-weight:600}
+  .ptc.am b i{color:var(--amberT)}
+  #tagline{position:absolute;left:4vw;top:57.5vh;font-weight:900;font-size:6vh;
+           letter-spacing:-.02em;clip-path:inset(0 100% 0 0);white-space:nowrap}
+  #tagline em{font-style:normal;color:var(--accentT)}
+  footer{position:absolute;left:4vw;right:4vw;bottom:4.6vh;display:flex;align-items:center;
+         gap:1.4vw;font-weight:600;font-size:2vh;color:var(--dim);opacity:0}
+  #frule{flex:1;height:1px;background:var(--line)}
+  #pageno{font-weight:800;color:var(--ink)}
+  #dust{position:absolute;inset:0;pointer-events:none}
+  .pt{position:absolute;border-radius:50%;background:var(--accent)}
+</style></head>
+<body>
+<div id="stage">
+  <div id="bgGrid"></div>
+  <header>
+    <span id="kick" class="chip blue">机制 MECHANISM</span>
+    <span id="crumb">PagedAttention · vLLM 核心</span>
+    <span class="grow"></span>
+    <span id="q1" class="chip ghost">页 = 16 token</span>
+  </header>
+  <div id="title">把 KV 缓存，当成<em>内存页</em>来管</div>
+  <div class="lane" id="laneA">
+    <div class="rlab">请求 A · 逻辑页</div><div class="pages" id="pagesA"></div>
+  </div>
+  <div class="lane" id="laneB">
+    <div class="rlab">请求 B · 逻辑页</div><div class="pages" id="pagesB"></div>
+  </div>
+  <div id="shareTag">前 3 页相同 → 共享（copy-on-write）</div>
+  <div id="wires"><svg viewBox="0 0 1000 100" preserveAspectRatio="none"></svg></div>
+  <div id="physWrap">
+    <span class="rlab">物理显存 · 按需给页</span>
+    <div id="phys"></div>
+  </div>
+  <div id="pts">
+    <div class="ptc" id="p1"><b>逻辑连续</b><span>页号 0,1,2… 请求只认顺序</span></div>
+    <div class="ptc am" id="p2"><b>物理离散</b><span>块落在哪都行，<i>页表</i>查表寻址</span></div>
+    <div class="ptc" id="p3"><b>随用随分</b><span>生成一页领一页，<i>不再按最大长度占座</i></span></div>
+  </div>
+  <div id="tagline">碎片留不住，显存<em>零整浪费</em></div>
+  <footer>
+    <span>PagedAttention · SOSP 2023</span><div id="frule"></div>
+    <span>05 / 07</span>
+  </footer>
+  <div id="dust"></div>
+</div>
+<script>
+const DURATION = 6.4;
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const rev=(t,s,d)=>clamp((t-s)/d,0,1);
+const eo=p=>1-Math.pow(1-p,3);
+function hash32(s){let h=2166136261;for(let i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,16777619)>>>0;}return h>>>0;}
+function rng(seed){let s=seed>>>0;return()=>{s^=s<<13;s^=s>>>17;s^=s<<5;s>>>=0;return s/4294967296;};}
+
+// 逻辑页：A 8 页、B 6 页；两请求前 3 页共享
+const mkPages=(box,n,off,shared)=>{
+  const els=[];
+  for(let i=0;i<n;i++){
+    const d=document.createElement("div");
+    const sh=shared&&i<3;
+    d.className="pg"+(sh?" shared":" b");
+    d.textContent="P"+(off+i);
+    box.appendChild(d);els.push(d);
+  }
+  return els;
+};
+const pA=mkPages(document.getElementById("pagesA"),8,0,true);
+const pB=mkPages(document.getElementById("pagesB"),6,20,false);
+// 物理块：24 格，逻辑页 → 物理格映射（离散 + 洞）
+const MAP_A=[2,5,8,11,14,17,20,23];
+const MAP_B=[1,4,9,13,16,21];
+const pbox=document.getElementById("phys");
+const fbs=[];
+for(let i=0;i<24;i++){
+  const d=document.createElement("div");
+  d.className="fb";
+  const ia=MAP_A.indexOf(i),ib=MAP_B.indexOf(i);
+  if(ia>=0){d.classList.add(ia<3?"shared":"occ");d.innerHTML=`<span class="tid">A${ia}</span>`;}
+  else if(ib>=0){d.classList.add("occ");d.innerHTML=`<span class="tid">B${ib+3}</span>`;}
+  else{d.classList.add("free");}
+  pbox.appendChild(d);fbs.push({el:d,ia,ib});
+}
+// 连线：端点按 DOM 实测（布局静态 → 逐帧一致）
+const svg=document.querySelector("#wires svg");
+function mkWire(fromEl,toEl,shared){
+  const l=document.createElementNS("http://www.w3.org/2000/svg","path");
+  l.setAttribute("class","w"+(shared?" s":""));
+  svg.appendChild(l);
+  return {el:l,fromEl,toEl,shared};
+}
+const wiresA=pA.map((el,i)=>mkWire(el,fbs[MAP_A[i]].el,MAP_A[i]<3));
+const wiresB=pB.map((el,i)=>mkWire(el,fbs[MAP_B[i]].el,false));
+const wiresBox=document.getElementById("wires");
+function wirePath(w,k){
+  const br=wiresBox.getBoundingClientRect();
+  const f=w.fromEl.getBoundingClientRect(),c=w.toEl.getBoundingClientRect();
+  const x1=(f.left+f.width/2-br.left)/br.width*1000;
+  const x2=(c.left+c.width/2-br.left)/br.width*1000;
+  const y1=0,y2=100,mx=(x1+x2)/2;
+  w.el.setAttribute("d",`M${x1.toFixed(1)},${y1} C${mx.toFixed(1)},${y1} ${mx.toFixed(1)},${y2} ${x2.toFixed(1)},${y2}`);
+  w.el.style.opacity=k*(w.shared?.9:.7);
+}
+const $=id=>document.getElementById(id);
+window.__fx={duration:DURATION,seek(t){
+  const pop=p=>{const k=eo(rev(t,p,.3));return`opacity:${k};transform:scale(${.7+.3*k})`;};
+  $("kick").style.cssText=pop(.04);
+  $("crumb").style.opacity=eo(rev(t,.14,.3));
+  $("q1").style.cssText=pop(.24);
+  $("title").style.clipPath=`inset(0 ${100*(1-eo(rev(t,.38,.5)))}% 0 0)`;
+  pA.forEach((el,i)=>{const k=eo(rev(t,.95+i*.07,.3));
+    el.style.opacity=k;el.style.transform=`translateY(${(1-k)*-1.2}vh)`;});
+  pB.forEach((el,i)=>{const k=eo(rev(t,1.2+i*.07,.3));
+    el.style.opacity=k;el.style.transform=`translateY(${(1-k)*-1.2}vh)`;});
+  {const k=eo(rev(t,1.7,.4));
+   $("shareTag").style.opacity=k;
+   $("shareTag").style.transform=`scale(${.85+.15*k})`;}
+  fbs.forEach(f=>{
+    let born=0,op=1;
+    if(f.ia>=0)born=eo(rev(t,2.5+f.ia*.13,.3));
+    else if(f.ib>=0)born=eo(rev(t,3.3+f.ib*.13,.3));
+    else{born=eo(rev(t,3.8,.35));op=.4;}
+    f.el.style.opacity=born*op;
+  });
+  wiresA.forEach((w,i)=>wirePath(w,eo(rev(t,2.9+i*.12,.3))));
+  wiresB.forEach((w,i)=>wirePath(w,eo(rev(t,3.7+i*.12,.3))));
+  [["p1",1.6],["p2",2.0],["p3",2.4]].forEach(([id,s])=>{
+    const k=eo(rev(t,s,.4));const e=$(id);
+    e.style.opacity=k;e.style.transform=`translateY(${(1-k)*1.2}vh)`;
+  });
+  $("tagline").style.clipPath=`inset(0 ${100*(1-eo(rev(t,4.3,.55)))}% 0 0)`;
+  document.querySelector("footer").style.opacity=eo(rev(t,.7,.5));
+  parts(t);
+}};
+const dust=document.getElementById("dust");
+const pr=rng(hash32("paged-solve-dust"));
+const dps=[];
+for(let i=0;i<10;i++){
+  const d=document.createElement("div");d.className="pt";
+  const r=2+pr()*2;d.style.width=r+"px";d.style.height=r+"px";
+  dust.appendChild(d);
+  dps.push({el:d,x0:pr()*100,y0:pr()*100,vy:.6+pr(),ax:.6+pr()*1.4,w1:.4+pr()*.5,p1:pr()*6.28});
+}
+function parts(t){
+  dps.forEach(p=>{
+    const y=((p.y0-p.vy*t)%112+112)%112-6;
+    const x=p.x0+p.ax*Math.sin(t*p.w1+p.p1);
+    p.el.style.transform=`translate(${x}vw,${y}vh)`;
+    p.el.style.opacity=.25+.15*Math.sin(t*.8+p.p1);
+  });
+}
+window.__fx.seek(0);
+</script></body></html>

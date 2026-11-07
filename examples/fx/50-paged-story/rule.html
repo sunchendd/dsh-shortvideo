@@ -1,0 +1,181 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<!-- 50-paged-story / rule：场景设定。算力空闲、请求排队、KV 缓存占满显存。
+     左：GPU 芯片阵（大多闲置）；右：请求队列 × 显存条（预留 vs 实用）。
+     seek(t) 契约：确定性逐帧。 -->
+<style>
+  html,body{margin:0;padding:0;overflow:hidden;background:var(--bg);
+    -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+  :root{--bg:#F7F8FA;--accent:#30A2FF;--accentT:#1574CC;--amber:#FDB515;--amberT:#C4800A;
+        --ink:#15171C;--dim:#8A94A6;--line:#E2E7EF;--cellbg:#E7EBF2;--paper:#FFFFFF}
+  #stage{position:relative;width:100vw;height:100vh;font-family:"Helvetica Neue",Helvetica,
+         Arial,-apple-system,"PingFang SC","Noto Sans SC",sans-serif;color:var(--ink)}
+  #bgGrid{position:absolute;inset:0;
+    background-image:linear-gradient(to right,rgba(21,23,28,.045) 1px,transparent 1px),
+                     linear-gradient(to bottom,rgba(21,23,28,.03) 1px,transparent 1px);
+    background-size:calc(100vw/24) calc(100vh/8)}
+  header{position:absolute;left:4vw;right:40vw;top:5vh;display:flex;align-items:center;
+         gap:1vw;font-weight:600;font-size:2.2vh;color:var(--dim)}
+  .chip{display:inline-block;padding:.85vh 1.1vh;border-radius:.7vh;font-weight:800;
+        font-size:2.1vh;letter-spacing:.12em;transform:scale(.7);opacity:0}
+  .chip.amber{background:var(--amber);color:#fff}
+  .chip.blue{background:var(--accent);color:#fff}
+  .chip.ghost{border:1px solid var(--line);color:var(--dim);background:var(--paper)}
+  .grow{flex:1}
+  /* 左：GPU */
+  #gpu{position:absolute;left:4vw;top:17vh;width:23vw;height:40vh;background:var(--paper);
+       border:1px solid var(--line);border-radius:1.2vh;box-shadow:0 1.2vh 3vh rgba(21,23,28,.06);
+       opacity:0;transform:translateY(2vh)}
+  #gpu .tag{position:absolute;left:1.1vw;top:1.3vh;font-weight:800;font-size:2.1vh;color:var(--dim)}
+  #smGrid{position:absolute;left:1vw;right:1vw;top:5.2vh;bottom:9vh;display:grid;gap:.5vh}
+  .sm{border-radius:12%;background:var(--cellbg)}
+  .sm.busy{background:var(--accent)}
+  #gpu .foot{position:absolute;left:1.1vw;right:1.1vw;bottom:1.1vh;font-weight:800;font-size:2.2vh}
+  #gpu .foot i{font-style:normal;color:var(--accentT)}
+  #gpuCap{position:absolute;left:4vw;top:60vh;font-weight:700;font-size:2.2vh;color:var(--dim);
+          opacity:0}
+  /* 右：请求队列 × 显存条 */
+  #queue{position:absolute;left:31.5vw;right:4vw;top:16vh}
+  .qrow{margin-bottom:2.6vh;opacity:0;transform:translateX(-2vw)}
+  .qhead{display:flex;align-items:center;gap:1vw;margin-bottom:.7vh}
+  .qname{font-weight:800;font-size:2.5vh;background:var(--ink);color:#fff;border-radius:.6vh;
+         padding:.5vh 1vh;letter-spacing:.06em}
+  .qnote{font-weight:600;font-size:2vh;color:var(--dim)}
+  .qnote em{font-style:normal;color:var(--amberT);font-weight:800}
+  .strip{position:relative;height:3.2vh;background:var(--cellbg);border-radius:.7vh;overflow:hidden}
+  .strip .res{position:absolute;left:0;top:0;bottom:0;width:0;background:repeating-linear-gradient(
+      -45deg,rgba(253,181,21,.5) 0 .5vh,rgba(253,181,21,.14) .5vh 1vh);
+      border:1px dashed rgba(196,128,10,.55);border-radius:.7vh;box-sizing:border-box}
+  .strip .use{position:absolute;left:0;top:0;bottom:0;width:0;background:var(--accent);border-radius:.7vh}
+  .strip .cut{position:absolute;top:-0.5vh;bottom:-0.5vh;width:2px;background:var(--ink);opacity:0}
+  #kvtag{position:absolute;right:4vw;top:10.6vh;font-weight:800;font-size:2.2vh;color:var(--accentT);
+         opacity:0;letter-spacing:.08em}
+  /* 底部论点 */
+  #arg{position:absolute;left:4vw;top:70vh;font-weight:900;font-size:6.2vh;line-height:1.12;
+       letter-spacing:-.01em;color:var(--ink);opacity:0}
+  #arg em{font-style:normal;color:var(--accentT)}
+  #arg2{position:absolute;left:4vw;top:79vh;display:none}
+  footer{position:absolute;left:4vw;right:4vw;bottom:4.6vh;display:flex;align-items:center;
+         gap:1.4vw;font-weight:600;font-size:2vh;color:var(--dim);opacity:0}
+  #frule{flex:1;height:1px;background:var(--line)}
+  #pageno{font-weight:800;color:var(--ink)}
+  #dust{position:absolute;inset:0;pointer-events:none}
+  .pt{position:absolute;border-radius:50%;background:var(--accent)}
+  .pt.warm{background:var(--amber)}
+</style></head>
+<body>
+<div id="stage">
+  <div id="bgGrid"></div>
+  <header>
+    <span id="kick" class="chip blue">现场 SCENE</span>
+    <span id="crumb">LLM 推理服务 · 一块 A100</span>
+    <span class="grow"></span>
+    <span id="q1" class="chip ghost">TFLOPs 正常</span>
+  </header>
+  <div id="gpu">
+    <div class="tag">GPU · 算力核心</div>
+    <div id="smGrid"></div>
+    <div class="foot">算力占用 <i id="smPct">23%</i></div>
+  </div>
+  <div id="gpuCap">算力大量闲置 —— 不是算不动，是排不上</div>
+  <div id="kvtag">显存 = KV 缓存的主战场</div>
+  <div id="queue"></div>
+  <div id="arg">算力没满，<em>显存</em>先满了</div>
+  <footer>
+    <span>vLLM · SOSP 2023</span><div id="frule"></div>
+    <span>推理服务现场</span><span id="pageno">02 / 07</span>
+  </footer>
+  <div id="dust"></div>
+</div>
+<script>
+const DURATION = 6.3;
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const rev=(t,s,d)=>clamp((t-s)/d,0,1);
+const eo=p=>1-Math.pow(1-p,3);
+function hash32(s){let h=2166136261;for(let i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,16777619)>>>0;}return h>>>0;}
+function rng(seed){let s=seed>>>0;return()=>{s^=s<<13;s^=s>>>17;s^=s<<5;s>>>=0;return s/4294967296;};}
+
+// SM 阵：大部分闲置
+const gbox=document.getElementById("smGrid");
+const GC=10,GR=4;
+gbox.style.gridTemplateColumns=`repeat(${GC},1fr)`;
+const gr=rng(hash32("paged-rule-sm"));
+const sms=[];
+for(let i=0;i<GC*GR;i++){
+  const d=document.createElement("div");
+  const busy=gr()<0.24;
+  d.className="sm"+(busy?" busy":"");
+  gbox.appendChild(d);sms.push({el:d,busy,ph:gr()*6.28});
+}
+// 请求队列：4 条，每条预留≈4×实用
+const qbox=document.getElementById("queue");
+const REQS=[
+  {name:"请求 A",note:"预留 4096 · 在用 <em>897</em>"},
+  {name:"请求 B",note:"预留 4096 · 在用 <em>1264</em>"},
+  {name:"请求 C",note:"预留 4096 · 在用 <em>712</em>"},
+  {name:"请求 D",note:"排队中 · 显存不足"},
+];
+const rows=REQS.map((r,i)=>{
+  const div=document.createElement("div");
+  div.className="qrow";
+  const last=i===REQS.length-1;
+  div.innerHTML=`<div class="qhead"><span class="qname">${r.name}</span>
+    <span class="qnote">${last?"等前面的跑完才轮得到 —— <em>新请求进不来</em>":r.note}</span></div>
+    <div class="strip"><div class="res"></div><div class="use"></div>
+    <div class="cut" style="left:${22*(i%3+1)*0.98}%;"></div></div>`;
+  qbox.appendChild(div);
+  const res=div.querySelector(".res"),use=div.querySelector(".use"),cut=div.querySelector(".cut");
+  return {el:div,res,use,cut,last,
+          resW:last?0:[86,92,78][i],useW:last?0:[19,26,15][i],t0:.45+i*.42};
+});
+const $=id=>document.getElementById(id);
+window.__fx={duration:DURATION,seek(t){
+  const pop=p=>{const k=eo(rev(t,p,.35));return`opacity:${k};transform:scale(${.7+.3*k})`;};
+  $("kick").style.cssText=pop(.04);
+  $("crumb").style.opacity=eo(rev(t,.15,.35));
+  $("q1").style.cssText=pop(.28);
+  {const k=eo(rev(t,.38,.5));
+   $("gpu").style.opacity=k;$("gpu").style.transform=`translateY(${(1-k)*2}vh)`;}
+  sms.forEach(s=>{
+    const breathe=s.busy?(.5+.5*Math.sin(t*2.4+s.ph)):.1+.06*Math.sin(t*1.3+s.ph);
+    s.el.style.opacity=s.busy?breathe:.9;
+  });
+  $("smPct").textContent=(23+3*Math.sin(t*1.9)).toFixed(0)+"%";
+  $("gpuCap").style.opacity=eo(rev(t,1.55,.45));
+  $("kvtag").style.opacity=eo(rev(t,1.0,.45));
+  rows.forEach(r=>{
+    const kin=eo(rev(t,r.t0,.5));
+    r.el.style.opacity=kin*(r.last?eo(rev(t,r.t0+.3,.4)):1);
+    r.el.style.transform=`translateX(${(1-kin)*-2}vw)`;
+    r.res.style.width=(r.resW*eo(rev(t,r.t0+.2,.55)))+"%";
+    r.use.style.width=(r.useW*eo(rev(t,r.t0+.42,.42)))+"%";
+    if(r.cut&&r.useW)r.cut.style.opacity=eo(rev(t,r.t0+.48,.35))*.85;
+  });
+  {const k=eo(rev(t,2.9,.6));
+   $("arg").style.opacity=k;
+   $("arg").style.clipPath=`inset(0 ${100*(1-k)}% 0 0)`;}
+  {const k=eo(rev(t,.75,.5));
+   document.querySelector("footer").style.opacity=k;}
+  // 尘粒
+  parts(t);
+}};
+const dust=document.getElementById("dust");
+const pr=rng(hash32("paged-rule-dust"));
+const pts=[];
+for(let i=0;i<12;i++){
+  const d=document.createElement("div");
+  const warm=pr()<0.2;d.className="pt"+(warm?" warm":"");
+  const r=2+pr()*2.2;d.style.width=r+"px";d.style.height=r+"px";
+  dust.appendChild(d);
+  pts.push({el:d,x0:pr()*100,y0:pr()*100,vy:.7+pr()*1.2,ax:.7+pr()*1.6,w1:.4+pr()*.5,p1:pr()*6.28});
+}
+function parts(t){
+  pts.forEach(p=>{
+    const y=((p.y0-p.vy*t)%112+112)%112-6;
+    const x=p.x0+p.ax*Math.sin(t*p.w1+p.p1);
+    p.el.style.transform=`translate(${x}vw,${y}vh)`;
+    p.el.style.opacity=.28+.18*Math.sin(t*.8+p.p1);
+  });
+}
+window.__fx.seek(0);
+</script></body></html>

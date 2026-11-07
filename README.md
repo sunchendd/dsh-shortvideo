@@ -34,6 +34,16 @@
 | **动效镜头（fx）** | 检查器里把镜头类型切成「动效（HTML）」：选模板填参数或 AI 一句话生成 HTML 动效，headless Chrome 按 `seek(t)` 契约逐帧截屏接进成片；横屏 16:9 + vllm-tech 主题复刻小红书 vLLM 官方账号的快讯视觉（见 [docs/design/htmlfx.md](docs/design/htmlfx.md)） |
 | **交付** | 导出完一屏给全：成片、五张封面、发布标题（带字数预警）、话题 |
 
+## 回归测试
+
+17 个 Playwright 端到端套件 + 模块自测，全部自足（备份→测试→恢复现场，不污染真实工程）：
+
+```bash
+node tests/run-all.mjs --fast   # 快速集（约 3 分钟，14 套件 124 项）
+node tests/run-all.mjs          # 全量（含真实出片/深水区/混沌，约 15-25 分钟）
+bash tests/fixtures/make-fixtures.sh   # 测试夹具（缺件自动补）
+```
+
 改一个字就存（输入停顿 0.7s 自动落盘），写盘前在 `out/<slug>/history/` 留快照，最多 40 份。
 撤销/重做覆盖文案、时长、主题、转场，以及**镜头的增删**；一次编辑窗口只算一个撤销点。
 
@@ -191,6 +201,13 @@ export SV_LLM_MODEL=deepseek-chat
 
 ## 文档
 
+- [用户使用指导](docs/user-guide.md) —— 界面操作版：生成素材 → 剪辑 → 导出全点击路径
+  （含截图），批量工序与帧级剪辑台进阶指南
+- [横屏信息密度设计规格](docs/design/landscape-info-density.md) —— 默认横屏 1920×1080 的
+  栅格/字号阶梯/7 种新版式（table·chart·kpi·split·diagram·iconcallout·quote）与 12 条反模式；
+  实现见 `topics/deck3.py`（deck v3）
+- [可用性问题与优化点记录](docs/usability-findings.md) —— 2026-11-07 三轮实测发现
+  （含浅色主题 lint 误报 bug 根因、draft 封面断词、横屏改造中的 qa 阈值口径等）
 - [剪辑台产品设计](docs/product/editor.md) —— 对标剪映/即梦的拆解与取舍
 - [视觉系统](docs/visual-system.md) —— 配色、排版刻度、三处一致性
 - [设计品味](docs/design/design-taste.md) —— 反 slop 的具体规则

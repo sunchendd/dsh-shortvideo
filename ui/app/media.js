@@ -23,6 +23,12 @@ const M = {
   // 吸附（剪映磁吸）：拖动/裁剪时贴到相邻段边缘和播放头；状态存 localStorage
   rate: 1,            // JKL 变速预览：1 / 2 / 4
   q: "",              // 素材库搜索词（文件名包含即命中）
+  sort: (() => { try { return localStorage.getItem("sv_sort") || "new"; } catch { return "new"; } })(),
+  // 素材库排序：new 最新 / old 最早 / name 名称 / dur 时长（记忆偏好）
+  exports: [],        // 已有导出成片（同名覆盖提示用）
+  vol: (() => { const v = parseFloat(localStorage.getItem("sv_vol")); return Number.isFinite(v) ? clamp(v / 100, 0, 1) : 1; })(),
+  muteGlobal: localStorage.getItem("sv_mute") === "1",
+  msel: new Set(),    // 素材库多选（id 集合）：单击勾选，操作条批量移动/删除
 };
 
 let VA = $("#film"), VB = $("#filmB");
@@ -91,8 +97,15 @@ function renderPool() {
   const list = $("#medialist");
   const lib = $("#medialist2");
   stopHoverPreview();                          // 列表重画，悬停预览作废
+  const sorters = {
+    new: (a, b) => (b.at || "").localeCompare(a.at || "") || b.id.localeCompare(a.id),
+    old: (a, b) => (a.at || "").localeCompare(b.at || "") || a.id.localeCompare(b.id),
+    name: (a, b) => (a.name || "").localeCompare(b.name || "", "zh-Hans-CN"),
+    dur: (a, b) => (b.dur || 0) - (a.dur || 0),
+  };
   const libSeen = M.media.filter(inView)
-    .filter((m) => !M.q || (m.name || "").toLowerCase().includes(M.q));
+    .filter((m) => !M.q || (m.name || "").toLowerCase().includes(M.q))
+    .sort(sorters[M.sort] || sorters.new);
   const poolCnt = document.getElementById("poolCountB");
   const libCnt = $("#poolCount");
   if (poolCnt) poolCnt.textContent = M.media.length;
@@ -100,12 +113,23 @@ function renderPool() {
   $("#drop").classList.toggle("has", M.media.length > 0);
   const card = (m) => `
     <div class="mcard" data-id="${esc(m.id)}" title="双击预览 · 右键更多操作 · 悬停试播">
-      <div class="th" style="background-image:url('${thumbURL(m.id, Math.min(1, (m.dur || 1) * 0.25), 160)}')"></div>
+      <div class="th" data-thumb="${thumbURL(m.id, Math.min(1, (m.dur || 1) * 0.25), 160)}"></div>
       <div class="inf">
         <div class="nm" title="${esc(m.name)}">${esc(m.name)}</div>
         <div class="mt">${(m.dur || 0).toFixed(1)}s · ${m.w || "?"}×${m.h || "?"}${m.has_audio ? "" : " · 无声"}${m.probe_error ? " · 探测失败" : ""}</div>
       </div>
     </div>`;
+
+  // 缩略图懒加载：可见才向服务端要图（素材多了首屏请求减半以上）。
+  // rootMargin 预载一屏外 120px，滚动不闪；观察器全局单例。
+  window.__thumbObs = window.__thumbObs || new IntersectionObserver((es) => {
+    for (const e of es) {
+      if (!e.isIntersecting) continue;
+      const el = e.target;
+      el.style.backgroundImage = `url('${el.dataset.thumb}')`;
+      window.__thumbObs.unobserve(el);
+    }
+  }, { rootMargin: "120px" });
   const libEmpty = M.q
     ? `<div class="meta" style="padding:2px 2px 10px">没有名字带「${esc(M.q)}」的素材。</div>`
     : M.view === "@uncat"
@@ -122,9 +146,24 @@ function renderPool() {
       mediaContextMenu(mediaById(id), ctx, e.clientX, e.clientY);
     });
     cardEl.ondblclick = () => openPreview(id);
+    // 素材库单击 = 多选勾选（文件管理器习惯；双击仍是预览）
+    if (ctx === "lib") {
+      cardEl.classList.toggle("selx", M.msel.has(id));
+      cardEl.onclick = () => {
+        M.msel.has(id) ? M.msel.delete(id) : M.msel.add(id);
+        renderPool();
+      };
+    }
     // 悬停 0.5s 自动试播（剪映素材面板的手感）；挪开立即停
     cardEl.addEventListener("mouseenter", () => armHoverPreview(cardEl, mediaById(id)));
     cardEl.addEventListener("mouseleave", stopHoverPreview);
+    if (ctx === "pool") {                 // 素材池卡片可拖进时间线（剪映主手势）
+      cardEl.draggable = true;
+      cardEl.ondragstart = (e) => {
+        e.dataTransfer.setData("text/plain", id);
+        e.dataTransfer.effectAllowed = "copy";
+      };
+    }
     if (ctx === "lib") {                  // 只有素材库的卡片可拖去文件夹树
       cardEl.draggable = true;
       cardEl.ondragstart = (e) => {
@@ -135,8 +174,131 @@ function renderPool() {
   });
   bind(list, "pool");
   bind(lib, "lib");
+  document.querySelectorAll("#medialist .th[data-thumb], #medialist2 .th[data-thumb]")
+    .forEach((el) => window.__thumbObs.observe(el));
+  renderSelBar();
   renderFolderTree();
   renderCrumbs();
+}
+
+/* ------------------------------------------------------------ 素材库多选
+   单击勾选（文件管理器习惯；双击仍是预览）→ 浮出操作条批量移动/删除。 */
+function renderSelBar() {
+  const tab = document.getElementById("tabLib");
+  if (!tab) return;
+  let bar = document.getElementById("selbar");
+  if (!bar) { bar = document.createElement("div"); bar.id = "selbar"; tab.appendChild(bar); }
+  const ids = [...M.msel].filter((id) => mediaById(id));   // 被删素材的引用自动出清
+  if (ids.length !== M.msel.size) M.msel = new Set(ids);
+  const show = document.body.dataset.tab === "lib" && ids.length > 0;
+  bar.hidden = !show;
+  if (!show) return;
+  const sub = [{ icon: "📥", label: "未分类", fn: () => batchMove(ids, "") }];
+  for (const f of flattenFolders())
+    sub.push({ icon: "📁", label: f.path, indent: f.depth, fn: () => batchMove(ids, f.path) });
+  sub.push("-", { icon: "＋", label: "新建文件夹并移入…",
+                  fn: () => createFolderDialog(folderCtxPrefix(), ids) });
+  bar.innerHTML = `<b>已选 ${ids.length}</b>
+    <button data-a="rename">✎ 重命名</button>
+    <button data-a="move">📂 移动到 ▸</button>
+    <button data-a="del" class="danger">🗑 删除</button>
+    <button data-a="clear">取消选择</button>`;
+  bar.querySelector('[data-a="rename"]').onclick = () => batchRenameDialog(ids);
+  bar.querySelector('[data-a="move"]').onclick = (e) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    showMenu(r.left, r.top - 8, [{ icon: "📂", label: `移动 ${ids.length} 个素材到`, children: sub }]);
+  };
+  bar.querySelector('[data-a="del"]').onclick = () => {
+    if (!confirm(`删除选中的 ${ids.length} 个素材？时间线上用到它们的段也会删，文件不可恢复。`)) return;
+    (async () => {
+      let last = null, n = 0;
+      for (const id of ids) {
+        try { last = await jpost("/api/media/delete", { id }); n++; }
+        catch (e) { toast(e.message, true); }
+      }
+      if (last) { M.media = last.media || []; M.clips = last.timeline?.clips || []; }
+      M.msel.clear();
+      M.sel = -1; clampTime(); renderAll(); syncVideo(); saveSoon();
+      toast(`已删除 ${n} 个素材`);
+    })();
+  };
+  bar.querySelector('[data-a="clear"]').onclick = () => { M.msel.clear(); renderPool(); };
+}
+
+async function batchMove(ids, folder) {
+  try {
+    const r = await jpost("/api/media/move", { ids, folder });
+    M.media = r.media || [];
+    M.msel.clear();
+    renderPool();
+    toast(folder ? `已把 ${ids.length} 个素材移到 ${folder}` : "已移回未分类");
+  } catch (e) { toast(e.message, true); }
+}
+
+/** 批量重命名：前缀 + 两位序号（前缀-01/02…），扩展名各自保留。
+    服务端 rename 自带撞名去重，序号模式天然不冲突。 */
+function batchRenameDialog(ids) {
+  const mats = ids.map(mediaById).filter(Boolean);
+  if (mats.length < 2) return toast("选两个以上素材再用批量重命名", true);
+  const commonStem = (() => {   // 默认前缀：取第一个名字去扩展名、去序号尾巴
+    const stem = (mats[0].name || "").replace(/\.[^.]+$/, "").replace(/\s*\d+$/, "");
+    return stem || "素材";
+  })();
+  let scrim = $("#batchRenameScrim");
+  if (!scrim) {
+    scrim = document.createElement("div");
+    scrim.className = "scrim";
+    scrim.id = "batchRenameScrim";
+    document.body.appendChild(scrim);
+    scrim.onclick = (e) => { if (e.target === scrim) scrim.classList.remove("on"); };
+  }
+  scrim.innerHTML = `<div class="modal" style="width:440px">
+    <header><h2>批量重命名（${ids.length} 个）</h2><button class="tbtn" id="brClose">×</button></header>
+    <div class="body">
+      <div class="field"><label>前缀（扩展名保留）</label>
+        <input id="brPrefix" value="${esc(commonStem)}" autocomplete="off" spellcheck="false">
+      </div>
+      <div class="field"><label>起始序号</label>
+        <input id="brStart" type="number" min="0" step="1" value="1" style="width:110px">
+        <div class="meta" id="brPreview" style="margin-top:8px"></div>
+      </div>
+    </div>
+    <footer><button class="tbtn" id="brCancel">取消</button>
+      <button class="tbtn primary" id="brGo">重命名</button></footer>
+  </div>`;
+  const preview = () => {
+    const p = $("#brPrefix").value.trim() || "素材";
+    const start = Math.max(0, parseInt($("#brStart").value, 10) || 1);
+    const joiner = /[-_\s]$/.test(p) ? "" : "-";   // 前缀已带连接符就不重复
+    $("#brPreview").innerHTML =
+      mats.map((m, i) => `「${esc(m.name)}」→ <b>${esc(p)}${joiner}${String(start + i).padStart(2, "0")}${esc((m.name.match(/\.[^.]+$/) || [""])[0])}</b>`).join("<br>");
+  };
+  preview();
+  $("#brPrefix").oninput = preview;
+  $("#brStart").oninput = preview;
+  const close = () => scrim.classList.remove("on");
+  $("#brClose").onclick = $("#brCancel").onclick = close;
+  $("#brGo").onclick = async () => {
+    const prefix = $("#brPrefix").value.trim() || "素材";
+    const start = Math.max(0, parseInt($("#brStart").value, 10) || 1);
+    const joiner = /[-_\s]$/.test(prefix) ? "" : "-";
+    if (!confirm(`把这 ${ids.length} 个素材重命名为「${prefix}${joiner}${start}」起？`)) return;
+    let n = 0;
+    for (let i = 0; i < ids.length; i++) {
+      const m = mediaById(ids[i]);
+      if (!m) continue;
+      try {
+        const r = await jpost("/api/media/rename", { id: ids[i], name: `${prefix}${joiner}${String(start + i).padStart(2, "0")}` });
+        M.media = r.media || M.media;
+        n++;
+      } catch (e) { toast(e.message, true); }
+    }
+    M.msel.clear();
+    renderPool();
+    close();
+    toast(`已重命名 ${n} 个素材`);
+  };
+  scrim.classList.add("on");
 }
 
 /* 悬停试播：0.5s 后往缩略图里塞一个静音循环小视频，整个页面同一时刻最多一个 */
@@ -301,6 +463,7 @@ function folderCtxPrefix() {
 function blankContextMenu(ctx, x, y) {
   const items = [
     { icon: "⬆", label: "上传素材文件", fn: () => $("#fileInput").click() },
+    { icon: "📁", label: "导入整个文件夹", fn: () => $("#dirInput").click() },
   ];
   if (ctx === "lib") {
     items.push({
@@ -340,7 +503,7 @@ async function deleteMedia(id) {
   try {
     const r = await jpost("/api/media/delete", { id });
     M.media = r.media || []; M.clips = r.timeline?.clips || [];
-    M.sel = -1; clampTime(); renderAll(); saveSoon();
+    M.sel = -1; clampTime(); renderAll(); syncVideo(); saveSoon();
     toast(`已删除 ${m && m.name}`);
   } catch (e) { toast(e.message, true); }
 }
@@ -470,6 +633,7 @@ function ancestorsOpen(path) {
 
 function switchView(v) {
   M.view = v;
+  M.msel.clear();             // 换了文件夹视图就清空多选（Finder/资源管理器同款习惯）
   if (v && v !== "@all" && v !== "@uncat") ancestorsOpen(v);
   renderPool();               // renderPool 连着刷树和面包屑，一处出口
 }
@@ -670,6 +834,12 @@ function renameFolderDialog(path) {
         M.media = r.media || [];
         const parent = path.includes("/") ? `${path.slice(0, path.lastIndexOf("/"))}/` : "";
         const np = `${parent}${v}`;
+        // 展开状态的前缀也跟着映射，否则改名后整棵子树塌回去（走查抓到）
+        const nf = new Set();
+        for (const p of M.fopen) {
+          nf.add(p === path ? np : p.startsWith(`${path}/`) ? np + p.slice(path.length) : p);
+        }
+        M.fopen = nf;
         if (M.view === path) switchView(np);
         else if (M.view.startsWith(`${path}/`)) switchView(np + M.view.slice(path.length));
         else renderPool();
@@ -729,11 +899,14 @@ function renderTimeline() {
     const left = clipStartAbs(i) * M.zoom;
     const w = Math.max(18, (c.out - c.in) * M.zoom);
     const seg = Math.max(c.out - c.in, 0.01);
-    const nf = clamp(Math.round(w / 46), 3, 8);   // 段越宽给越多帧
+    // 胶片条密度随缩放自适应：约 54px 一帧，3~14 帧封顶；
+    // 缩略图宽度随单帧显示宽放大（量化到 40 档，服务端缓存集合有界）
+    const nf = clamp(Math.round(w / 54), 3, 14);
+    const tw = clamp(Math.round((w / nf) * 1.8 / 40) * 40, 120, 320);
     const fr = Array.from({ length: nf }, (_, k) => (k + 0.5) / nf);
     const strip = fr.map((f) => {
       const t = clamp(c.in + seg * f, 0, Math.max((m.dur || 0) - 0.05, 0));
-      return `<i style="background-image:url('${thumbURL(c.media, t, 160)}')"></i>`;
+      return `<i style="background-image:url('${thumbURL(c.media, t, tw)}')"></i>`;
     }).join("");
     return `
     <div class="clip ${i === M.sel ? "sel" : ""}" data-i="${i}" style="left:${left}px;width:${w}px">
@@ -766,6 +939,8 @@ function updatePlayhead() {
   const c = M.clips[i];
   $("#clipPill").textContent = c ? `第 ${i + 1} 段` : "—";
   $("#clipBadge").textContent = c ? `${i + 1} / ${M.clips.length}` : "";
+  const hint = document.getElementById("stageHint");
+  if (hint) hint.hidden = !(M.clips.length && !M.playing && M.t < 0.05);
 }
 
 /* ------------------------------------------------------------ 预览同步 */
@@ -774,7 +949,8 @@ function ensureOn(v, i, localT, andPlay) {
   if (!c) { v.removeAttribute("src"); v.dataset.src = ""; return; }
   const src = clipSrc(i);
   v.dataset.clip = String(i);
-  v.muted = !!c.mute;                 // 静音段预览同步无声
+  v.muted = !!c.mute || M.muteGlobal;   // 段静音优先，主静音叠加
+  v.volume = M.vol;                     // 主音量（走带条滑杆，记忆偏好）
   if (v.dataset.src !== src) {
     v.dataset.src = src;
     v.dataset.pending = String(localT);
@@ -839,6 +1015,16 @@ function pause() {
 
 const PRELOAD_S = 1.2;   // 提前多少秒开始预载下一段
 
+/** 无缝换段闪现提示：语义从"常驻自夸"改成"动作发生时才说一句"（1.2s 自动收） */
+let _swapTimer = 0;
+function flashSwapNote() {
+  const el = document.getElementById("swapNote");
+  if (!el) return;
+  el.hidden = false;
+  clearTimeout(_swapTimer);
+  _swapTimer = setTimeout(() => { el.hidden = true; }, 1200);
+}
+
 function tick() {
   if (!M.playing) return;
   const v = VA;
@@ -858,6 +1044,7 @@ function tick() {
           const t = VA; VA = VB; VB = t;       // 无缝换段：预载命中就直接换台
           VA.classList.remove("voff");
           VB.classList.add("voff");
+          flashSwapNote();
           M.t = clipStartAbs(ni);
           M.curIdx = ni;
           VA.play().catch(() => {});
@@ -942,6 +1129,19 @@ function saveSoon() {
   _saveTimer = setTimeout(saveNow, 500);
 }
 async function saveNow() {
+  // 防御：M.clips 一旦被异常污染成非数组，原实现会每 500ms 无限弹「保存失败」。
+  // 这里直接跳过保存并从服务端回读最后的好状态自愈（磁盘上永远是合法时间线）。
+  if (!Array.isArray(M.clips)) {
+    console.warn("[media] M.clips 不是数组，跳过保存并从服务端回读自愈:",
+                 Object.prototype.toString.call(M.clips), M.clips);
+    M.clips = [];
+    try {
+      const d = await jget("/api/media/list");
+      applyTimeline(d.timeline || {});
+      renderPool();
+    } catch { /* 服务端不在时下次再试 */ }
+    return;
+  }
   try {
     const r = await jpost("/api/media/project", {
       clips: M.clips, playhead: M.t, sel: M.sel,
@@ -1126,6 +1326,8 @@ function nlLogRow(text, cls) {
   el.textContent = text;
   $("#nlLog").appendChild(el);
   $("#nlLog").scrollTop = $("#nlLog").scrollHeight;
+  const c = document.getElementById("nlCount");
+  if (c) c.textContent = $("#nlLog").children.length;
 }
 
 async function runNL(text) {
@@ -1160,37 +1362,119 @@ async function runNL(text) {
   }
 }
 
-/* ------------------------------------------------------------ 上传 */
+/* ------------------------------------------------------------ 上传
+   逐文件顺序上传 + 队列面板：多文件不再只有一个总百分比，
+   每行有自己的进度条和结果（✓ / ✕+原因），失败不挡后面的文件。 */
 function uploadFiles(files) {
   if (!files || !files.length) return;
-  const fd = new FormData();
-  for (const f of files) fd.append("files", f, f.name);
-  const pct = $("#uploadPct");
-  pct.hidden = false;
-  pct.textContent = "上传 0%";
-  const xhr = new XMLHttpRequest();
-  xhr.open("POST", `/api/media/upload`);
-  xhr.upload.onprogress = (e) => {
-    if (e.lengthComputable) pct.textContent = `上传 ${Math.round((e.loaded / e.total) * 100)}%`;
+  // 条目化：{file, rel}——rel 为相对文件夹路径（webkitdirectory 整夹导入时带上，
+  // 传完自动建同名文件夹层级并归类；散选文件 rel=""
+  const list = [...files].map((f) => ({
+    f,
+    rel: (f.webkitRelativePath || "").includes("/")
+      ? (f.webkitRelativePath.split("/").slice(1, -1).join("/"))
+      : "",
+  }));
+  const panel = $("#upPanel");
+  panel.hidden = false;
+  panel.innerHTML = `<div class="uphead">上传中 <b id="upDone">0</b>/${list.length}</div>
+    <div class="uprows" id="upRows"></div>`;
+  const rowsBox = $("#upRows");
+  let idx = 0, doneOk = 0, doneBad = 0;
+  const idByRow = new Map();   // 行序 → 上传后的素材 id（传完按 rel 归类用）
+
+  const finish = async () => {
+    const head = panel.querySelector(".uphead");
+    if (head) head.textContent = doneBad
+      ? `上传结束：${doneOk} 成功，${doneBad} 失败`
+      : `上传完成：${doneOk} 个文件`;
+    // 整夹导入：按相对路径建文件夹层级并归类（服务端自动建父级）
+    const byRel = new Map();
+    for (const [rowIdx, id] of idByRow) {
+      const rel = list[rowIdx] ? list[rowIdx].rel : "";
+      if (!rel) continue;
+      if (!byRel.has(rel)) byRel.set(rel, []);
+      byRel.get(rel).push(id);
+    }
+    try {
+      for (const [rel, ids] of byRel) {
+        const cr = await jpost("/api/media/folder/create", { path: rel });
+        if (cr.folders) M.folders = cr.folders;   // 不写回的话左侧树看不见新文件夹
+        await jpost("/api/media/move", { ids, folder: cr.created });
+      }
+      if (byRel.size) toast(`已按文件夹结构归类（${[...byRel.keys()].join("、")}）`);
+    } catch (e) { toast(`归类失败：${e.message}`, true); }
+    if (doneBad) toast(`有 ${doneBad} 个文件没传上（见面板）`, true);
+    try { M.media = await jget("/api/media/list").then((d) => d.media); renderPool(); } catch {}
+    setTimeout(() => { panel.hidden = true; }, doneBad ? 6000 : 2200);
   };
-  xhr.onload = async () => {
-    pct.hidden = true;
-    let r = {};
-    try { r = JSON.parse(xhr.responseText); } catch { /* 空 body */ }
-    if (xhr.status !== 200) return toast(r.error || `上传失败（${xhr.status}）`, true);
-    const added = r.added || [], failed = r.failed || [];
-    try { M.media = await jget("/api/media/list").then((d) => d.media); } catch { /* 保留旧列表 */ }
-    renderPool();
-    if (added.length) toast(`已收进素材池：${added.map((m) => m.name).join("、")}`);
-    if (failed.length) toast(`没收下：${failed.join("、")}`, true);
+
+  const next = () => {
+    $("#upDone").textContent = doneOk + doneBad;
+    if (idx >= list.length) return finish();
+    const { f, rel } = list[idx++];
+    const row = document.createElement("div");
+    row.className = "uprow";
+    row.innerHTML = `<span class="upname" title="${esc(f.name)}">${esc(f.name)}</span>
+      <div class="upbar"><i style="width:0"></i></div><span class="uppct">0%</span>`;
+    rowsBox.appendChild(row);
+    const myIndex = idx - 1;
+    const bar = row.querySelector(".upbar i");
+    const pct = row.querySelector(".uppct");
+    const fail = (why) => {
+      row.classList.add("bad");
+      row.title = why;
+      pct.textContent = "✕";
+      doneBad++;
+      next();
+    };
+    const fd = new FormData();
+    fd.append("files", f, f.name);
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", `/api/media/upload`);
+    xhr.upload.onprogress = (e) => {
+      if (!e.lengthComputable) return;
+      const p = Math.round((e.loaded / e.total) * 100);
+      bar.style.width = `${p}%`;
+      pct.textContent = `${p}%`;
+    };
+    xhr.onload = async () => {
+      let r = {};
+      try { r = JSON.parse(xhr.responseText); } catch { /* 空 body */ }
+      if (xhr.status !== 200) return fail(r.error || `失败（${xhr.status}）`);
+      const failed = r.failed || [];
+      if (failed.length) return fail(failed.join("、"));
+      row.classList.add("ok");
+      bar.style.width = "100%";
+      pct.textContent = "✓";
+      const addedId = (r.added && r.added[0] && r.added[0].id) || null;
+      if (addedId) idByRow.set(myIndex, addedId);
+      doneOk++;
+      try { M.media = await jget("/api/media/list").then((d) => d.media); renderPool(); } catch {}
+      next();
+    };
+    xhr.onerror = () => fail("网络错误");
+    xhr.send(fd);
   };
-  xhr.onerror = () => { pct.hidden = true; toast("上传失败：网络错误", true); };
-  xhr.send(fd);
-  toast(`正在上传 ${files.length} 个文件…`);
+  next();
 }
 
 /* ------------------------------------------------------------ 导出 */
-let _jobTimer = 0;
+/** 同名成片覆盖提示：规格切换/文件名输入/打开弹层时都重算。 */
+function refreshExWarn() {
+  const w = $("#exNameWarn");
+  if (!w) return;
+  const name = ($("#exName").value || "export").trim() + ".mp4";
+  const hit = (M.exports || []).some((e) => e.name === name);
+  w.hidden = !hit;
+  if (hit) w.textContent = `⚠ 已有同名成片「${name}」，开始导出会覆盖它`;
+}
+function setExPreset(v) {
+  $("#exPreset").value = v;
+  $("#exPresetXhs").setAttribute("aria-checked", v === "xhs" ? "true" : "false");
+  $("#exPresetSrc").setAttribute("aria-checked", v === "source" ? "true" : "false");
+  if ($("#exportScrim").classList.contains("on")) openExport($("#exName").value);
+}
 function openExport(name) {
   if (!M.clips.length) return toast("时间线是空的，先放几段进来", true);
   if (name) $("#exName").value = name;
@@ -1201,47 +1485,115 @@ function openExport(name) {
   $("#exBar").style.width = "0";
   $("#exEta").textContent = "—";
   $("#exLog").textContent = "等待开始…";
+  const oldPv = document.getElementById("exPrev");
+  if (oldPv) { oldPv.src = ""; oldPv.remove(); }
+  jget("/api/media/list").then((d) => { M.exports = d.exports || []; refreshExWarn(); })
+    .catch(() => { M.exports = M.exports || []; });
+  refreshExWarn();
   $("#exportScrim").classList.add("on");
 }
+let _jobTimer = 0;
+let _exportJob = null;   // 进行中的导出任务 id——弹层中途关掉再打开时重连续进度
+
+function openExport(name) {
+  if (!M.clips.length) return toast("时间线是空的，先放几段进来", true);
+  if (name) $("#exName").value = name;
+  $("#exMeta").textContent =
+    `${M.clips.length} 段 · 约 ${fmtTC(totalDur())} · ` +
+    ($("#exPreset").value === "xhs" ? "统一到 1080×1920（留黑边）" : "统一到第一段的分辨率");
+  $("#exDown").style.display = "none";
+  $("#exBar").style.width = "0";
+  $("#exEta").textContent = "—";
+  $("#exLog").textContent = "等待开始…";
+  const oldPv = document.getElementById("exPrev");
+  if (oldPv) { oldPv.src = ""; oldPv.remove(); }
+  jget("/api/media/list").then((d) => { M.exports = d.exports || []; refreshExWarn(); })
+    .catch(() => {});
+  refreshExWarn();
+  // 后台导出进行中 → 重连续进度（弹层中途关掉再打开时不再归零）
+  if (_exportJob) {
+    $("#exGo").disabled = true;
+    $("#exLog").textContent = "后台导出进行中——已重新接上进度。";
+    $("#exBar").style.width = "4%";
+    const job = _exportJob;
+    const reconnect = async () => {
+      const j = await jget(`/api/job?id=${job}`);
+      if (j.status === "done") {
+        $("#exBar").style.width = "100%";
+        $("#exEta").textContent = `${Math.round(j.elapsed || 0)}s`;
+        const fname = /导出完成 → (.+\.mp4)/.exec((j.log || []).join("\n"));
+        if (fname) {
+          const url = `/api/media/export-file?name=${encodeURIComponent(fname[1])}`;
+          $("#exDown").href = url;
+          $("#exDown").style.display = "";
+        }
+        $("#exGo").disabled = false;
+        _exportJob = null;
+      } else {
+        setTimeout(reconnect, 1000);
+      }
+    };
+    reconnect();
+  }
+  $("#exportScrim").classList.add("on");
+}
+
 async function startExport() {
   const name = ($("#exName").value || "export").trim();
   try {
     const r = await jpost("/api/media/export", {
       clips: M.clips, name, preset: $("#exPreset").value,
     });
-    const jid = r.job;
+    _exportJob = r.job;
     $("#exGo").disabled = true;
     $("#exLog").textContent = "";
     const poll = async () => {
-      const j = await jget(`/api/job?id=${jid}`);
-      const log = (j.log || []).join("\n");
-      $("#exLog").textContent = log || "…";
-      $("#exLog").scrollTop = $("#exLog").scrollHeight;
-      const m = /\[(\d+)\/(\d+)\]/.exec([...(j.log || [])].reverse().join(" ") || "");
-      if (m) {
-        const pct = (parseInt(m[1], 10) - 1) / parseInt(m[2], 10) * 100;
-        $("#exBar").style.width = `${clamp(pct + 4, 4, 96)}%`;
-        $("#exEta").textContent = `第 ${m[1]} / ${m[2]} 段`;
-      }
-      if (j.status === "done") {
-        clearInterval(_jobTimer);
-        $("#exBar").style.width = "100%";
-        $("#exEta").textContent = `${Math.round(j.elapsed || 0)}s`;
-        const fname = /导出完成 → (.+\.mp4)/.exec(log);
-        if (fname) {
-          const url = `/api/media/export-file?name=${encodeURIComponent(fname[1])}`;
-          $("#exDown").href = url;
-          $("#exDown").style.display = "";
-          $("#exLog").textContent += `\n\n✅ ${fname[1]} 已就绪，可下载或直接在片库外链使用。`;
+      try {
+        const j = await jget(`/api/job?id=${r.job}`);
+        const log = (j.log || []).join("\n");
+        $("#exLog").textContent = log || "…";
+        $("#exLog").scrollTop = $("#exLog").scrollHeight;
+        const m = /\[(\d+)\/(\d+)\]/.exec([...(j.log || [])].reverse().join(" ") || "");
+        if (m) {
+          const pct = (parseInt(m[1], 10) - 1) / parseInt(m[2], 10) * 100;
+          $("#exBar").style.width = `${clamp(pct + 4, 4, 96)}%`;
+          $("#exEta").textContent = `第 ${m[1]} / ${m[2]} 段`;
         }
-        $("#exGo").disabled = false;
-      } else if (j.status === "fail") {
-        clearInterval(_jobTimer);
-        $("#exEta").textContent = "失败";
-        $("#exGo").disabled = false;
-        toast("导出失败，日志在下方", true);
-      } else {
-        _jobTimer = setTimeout(poll, 700);
+        if (j.status === "done") {
+          $("#exBar").style.width = "100%";
+          $("#exEta").textContent = `${Math.round(j.elapsed || 0)}s`;
+          const fname = /导出完成 → (.+\.mp4)/.exec(log);
+          if (fname) {
+            const url = `/api/media/export-file?name=${encodeURIComponent(fname[1])}`;
+            $("#exDown").href = url;
+            $("#exDown").style.display = "";
+            $("#exLog").textContent += `\n\n✅ ${fname[1]} 已就绪，可下载或直接在片库外链使用。`;
+            toast(`✅ 导出完成：「${fname[1]}」`);
+            let pv = document.getElementById("exPrev");
+            if (!pv) {
+              pv = document.createElement("video");
+              pv.id = "exPrev";
+              pv.playsInline = true;
+              pv.style.cssText = "display:block;width:100%;max-height:34vh;background:#000;"
+                + "border-radius:9px;margin:12px 0 10px";
+              $("#exLog").parentNode.insertBefore(pv, $("#exLog"));
+            }
+            pv.src = url;
+            pv.hidden = false;
+            jget("/api/media/list").then((d) => { M.exports = d.exports || []; refreshExWarn(); })
+              .catch(() => {});
+          }
+          $("#exGo").disabled = false;
+          _exportJob = null;
+        } else if (j.status === "fail") {
+          $("#exEta").textContent = "失败";
+          $("#exGo").disabled = false;
+          toast("导出失败，日志在下方", true);
+        } else {
+          setTimeout(poll, 700);
+        }
+      } catch (e) {
+        setTimeout(poll, 1500);
       }
     };
     poll();
@@ -1379,6 +1731,43 @@ function bindTimeline() {
 
   $("#zoom").oninput = (e) => { M.zoom = +e.target.value; renderTimeline(); };
 
+  // 素材池 → 时间线 拖放添加：落点即插入位（剪映主手势）。
+  // 素材池卡片 dragstart 写 text/plain=素材id；此处按落点算插入下标并亮落点标记。
+  const dropIdxAt = (clientX) => {
+    const t = tAt(clientX);
+    let acc = 0, idx = 0;
+    for (const c of M.clips) {
+      const d = c.out - c.in;
+      if (t > acc + d / 2) { idx++; acc += d; } else break;
+    }
+    return idx;
+  };
+  const isMediaDrag = (e) => [...(e.dataTransfer?.types || [])].includes("text/plain");
+  body.addEventListener("dragover", (e) => {
+    if (!isMediaDrag(e)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "copy";
+    mark.style.display = "";
+    mark.style.left = `${clipStartAbs(dropIdxAt(e.clientX)) * M.zoom}px`;
+  });
+  body.addEventListener("dragleave", (e) => {
+    if (!body.contains(e.relatedTarget)) mark.style.display = "none";
+  });
+  body.addEventListener("drop", (e) => {
+    if (!isMediaDrag(e)) return;
+    e.preventDefault();
+    mark.style.display = "none";
+    const id = e.dataTransfer.getData("text/plain");
+    const m = mediaById(id);
+    if (!m || !(m.dur > 0)) return toast("这段探测不出时长，加不进时间线", true);
+    const idx = dropIdxAt(e.clientX);
+    snapshot();
+    M.clips.splice(idx, 0, { id: nextClipId(), media: id, in: 0, out: round3(m.dur) });
+    M.sel = idx;
+    clampTime(); renderAll(); saveSoon();
+    toast(`已把「${m.name}」插到第 ${idx + 1} 段`);
+  });
+
   // 段右键菜单：分割/复制/静音/定位/删除都在刀刃上（剪映的右键效率）
   body.addEventListener("contextmenu", (e) => {
     const clipEl = e.target.closest(".clip");
@@ -1502,11 +1891,22 @@ function bindMaterial() {
   const oriSel = document.getElementById("wizOri");
   const resSel = document.getElementById("wizRes");
   if (oriSel && resSel) {
+    // 折叠区摘要跟随选择：收起时也能一眼看到当前画幅
+    const updateSpecSummary = () => {
+      const sum = document.getElementById("wizSpecSummary");
+      if (!sum) return;
+      const oriTxt = oriSel.selectedOptions[0] ? oriSel.selectedOptions[0].text : "";
+      const resTxt = (resSel.selectedOptions[0] ? resSel.selectedOptions[0].text : resSel.value)
+        .replace(" · 2K", "").replace(" · 4K", "").replace("x", "×");
+      sum.textContent = `画幅与命名 · ${oriTxt} ${resTxt}`;
+    };
     const fillRes = () => {
       resSel.innerHTML = WIZ_RES[oriSel.value].map(([v, n]) => `<option value="${v}">${n}</option>`).join("");
     };
     fillRes();
-    oriSel.onchange = fillRes;
+    updateSpecSummary();
+    oriSel.onchange = () => { fillRes(); updateSpecSummary(); };
+    resSel.onchange = updateSpecSummary;
   }
 
   // 风格参考图：点选 / 拖入 / 粘贴
@@ -1543,7 +1943,15 @@ function bindMaterial() {
   document.getElementById("wizRender").onclick = wizStartRender;
   document.getElementById("wizReset").onclick = wizReset;
   // ③ 成片出口
-  document.getElementById("wizToCut").onclick = () => switchTab("cut");
+  document.getElementById("wizToCut").onclick = () => {
+    const m = WIZ.draft && WIZ.draft.media;
+    switchTab("cut");
+    if (m && mediaById(m.id)) {
+      appendClip(m.id);          // 名字叫"串排"就真的串排：入时间线末尾并选中
+    } else {
+      toast("素材已进素材库——在左侧池里右键「加到时间线末尾」即可", true);
+    }
+  };
   document.getElementById("wizToLib").onclick = () => switchTab("lib");
   document.getElementById("wizAgain").onclick = wizReset;
   wizResume();
@@ -1650,8 +2058,13 @@ function renderStyleBar(style, themes) {
   const sw = document.getElementById("wizStyleSwatches");
   const sel = document.getElementById("wizStyleTheme");
   const mood = document.getElementById("wizStyleMood");
+  const sum = document.getElementById("wizStyleSummary");
   if (!sw || !sel || !mood) return;
-  if (!style) { sw.innerHTML = ""; return; }
+  if (!style) {
+    sw.innerHTML = "";
+    if (sum) sum.textContent = "风格 · 下一步时自动从输入解析";
+    return;
+  }
   WIZSTYLE = { theme: style.theme, palette: style.palette || [], mood: style.mood || "" };
   sw.innerHTML = (style.palette || []).map((c) =>
     `<i style="background:${c}" title="${c}"></i>`).join("");
@@ -1664,6 +2077,10 @@ function renderStyleBar(style, themes) {
   }
   sel.value = style.theme;
   mood.textContent = style.mood || "";
+  if (sum) {
+    const name = sel.selectedOptions[0] ? sel.selectedOptions[0].text : (style.theme_name || "自动");
+    sum.textContent = `风格 · ${name}（已解析，点开可换）`;
+  }
 }
 
 async function wizParseStyle(kind, payload) {
@@ -1777,13 +2194,47 @@ async function wizEnterBoard(autogen) {
   const d = WIZ.draft;
   document.getElementById("wizBoardGoal").textContent = d.goal || d.link_title || d.id;
   const resLabel = d.res ? `${d.res.w}×${d.res.h}` : (d.orientation === "portrait" ? "1080×1920" : "1920×1080");
+  const linkBit = d.mode === "link" && d.link_len ? ` · 已抓正文 ${d.link_len} 字` : "";
   document.getElementById("wizBoardMeta").textContent =
     `${d.orientation === "portrait" ? "竖屏" : "横屏"} ${resLabel} · ${d.shots.length} 镜 · ` +
-    `约 ${d.shots.reduce((a, s) => a + (+s.dur || 4), 0).toFixed(1)}s`;
+    `约 ${d.shots.reduce((a, s) => a + (+s.dur || 4), 0).toFixed(1)}s${linkBit}`;
   document.getElementById("wizShots").classList.toggle("portrait", d.orientation === "portrait");
   wizRenderShots();
   wizShow("board");
+  wizScore();
   if (autogen) await wizGenAll();
+}
+
+/* ---- 剧本体检（打分） --------------------------------------------- */
+/* 与成片管线同源的 playbook 阈值（score.py），阶段②就出分 + 修复项，
+   「改词 → 重打分 → 再渲染」的循环不必等一轮配音渲染。 */
+function scoreHtml(sc) {
+  const bad = (sc.rows || []).filter((r) => !r.pass).slice(0, 4);
+  const good = (sc.rows || []).filter((r) => r.pass).length;
+  const cls = sc.script_score >= 95 ? "ok" : sc.script_score >= 80 ? "mid" : "low";
+  return `<div class="scorehead"><b class="${cls}">剧本体检 ${sc.script_score}</b>` +
+    `<span class="spill">/ 100 · ${esc(sc.grade)} · 通过 ${good} 项 · 全六维参考 ${sc.score_all}</span>` +
+    `<span class="sgrow"></span>` +
+    `<span class="snote">素材口径：钩子 / 节奏 / 信息密度 / 互动合规（封面、成片维度不在素材内计）</span></div>` +
+    (bad.length
+      ? `<ul>${bad.map((b) => `<li>⚠ ${esc(b.msg)}</li>`).join("")}</ul>`
+      : `<div class="sallgood">✔ 四个维度全过——文案层面没有可修的点，直接渲染。</div>`);
+}
+async function wizScore() {
+  const box = document.getElementById("wizScoreBox");
+  const fbox = document.getElementById("wizFinalScore");
+  try {
+    const r = await jpost("/api/wizard/score", { id: WIZ.id });
+    WIZ.score = r;
+    box.innerHTML = scoreHtml(r);
+    box.hidden = false;
+    if (fbox) {
+      fbox.innerHTML = scoreHtml(r);
+      fbox.hidden = false;
+    }
+  } catch (e) {
+    if (box) box.hidden = true;
+  }
 }
 
 function wizFrameUrl(s) {
@@ -1838,6 +2289,7 @@ async function wizText(i, text) {
     const r = await jpost("/api/wizard/shot", { id: WIZ.id, i, text });
     WIZ.draft = r.draft;
     wizRenderShots();
+    wizScore();                      // 改词即重打分：文案循环不留到渲染后
   } catch (e) { toast(e.message || String(e), true); }
 }
 
@@ -1874,6 +2326,7 @@ async function wizRescript() {
     WIZ.draft = r.draft;
     st.textContent = "镜本文字可直接改，改完点 ↻ 只重生成这一镜。";
     wizRenderShots();
+    wizScore();
     wizGenAll();
   } catch (e) { st.textContent = `失败：${e.message || e}`; }
 }
@@ -1888,6 +2341,13 @@ async function wizStartRender() {
     document.getElementById("wizDone").hidden = true;
     document.getElementById("wizBar").style.width = "4%";
     wizShow("final");
+    if (WIZ.score) {
+      const fbox = document.getElementById("wizFinalScore");
+      fbox.innerHTML = scoreHtml(WIZ.score);
+      fbox.hidden = false;
+    } else {
+      wizScore();
+    }
     wizPoll(r.job);
   } catch (e) { toast(e.message || String(e), true); }
 }
@@ -1930,6 +2390,19 @@ async function wizDone() {
 
 function wizFillFinal() {
   const m = WIZ.draft && WIZ.draft.media;
+  // 完成时刻把成果放大：先给预览，再看文案与出口（渲染日志弱化成背景信息）
+  const box = document.getElementById("wizDone");
+  const old = document.getElementById("wizDoneVideo");
+  if (old) old.remove();
+  if (m) {
+    const v = document.createElement("video");
+    v.id = "wizDoneVideo";
+    v.src = `/api/media/file?id=${encodeURIComponent(m.id)}`;
+    v.controls = true; v.autoplay = true; v.muted = true; v.loop = true; v.playsInline = true;
+    v.style.cssText = "display:block;width:min(360px,100%);margin:6px 0 14px;border-radius:12px;"
+      + "background:#000;box-shadow:0 10px 30px #0008";
+    box.insertBefore(v, box.firstChild);
+  }
   document.getElementById("wizDoneLine").textContent =
     m ? `已进素材库：「${m.name}」${m.width ? `（${m.width}×${m.height}）` : ""}` : "成片完成";
   const a = document.getElementById("wizDown");
@@ -1937,6 +2410,8 @@ function wizFillFinal() {
     a.href = `/api/media/file?id=${encodeURIComponent(m.id)}&dl=1`;
     a.style.display = "";
   } else a.style.display = "none";
+  const log = document.getElementById("wizFinalLog");
+  if (log && m) log.style.opacity = ".55";
   document.getElementById("wizDone").hidden = false;
 }
 
@@ -1957,12 +2432,24 @@ function bindUI() {
   $("#btnUpload").onclick = () => $("#fileInput").click();
   $("#fileInput").onchange = (e) => { uploadFiles([...e.target.files]); e.target.value = ""; };
   $("#projSel").onchange = (e) => switchProject(e.target.value);
-  $("#btnSaveAs").onclick = saveProjectAs;
+  $("#btnProjMenu").onclick = () => {
+    const b = $("#btnProjMenu").getBoundingClientRect();
+    const others = (M.projects || []).filter((n) => n !== M.project);
+    showMenu(b.left, b.bottom + 6, [
+      { icon: "⧉", label: "另存为新工程", fn: saveProjectAs },
+      "-",
+      ...(others.length
+        ? [{ icon: "🗑", label: "删除工程", children: others.map((n) => ({
+              label: n, danger: true,
+              fn: () => deleteProject(n),
+            })) }]
+        : [{ icon: "🗑", label: "删除工程（没有其他工程）", fn: () => toast("只有当前工程，先「另存」一份再删", true) }]),
+    ]);
+  };
 
   // 时间线工具栏（剪映式就地工具组）
   $("#btnSplit").onclick = splitSel;
   $("#btnDelTl").onclick = deleteSel;
-  $("#btnMuteTl").onclick = toggleMuteSel;
   $("#btnSnap").onclick = () => setSnap(!M.snap);
   $("#btnFit").onclick = fitZoom;
   $("#btnKeys").onclick = () => toggleKeys(true);
@@ -1972,6 +2459,19 @@ function bindUI() {
 
   // 素材库搜索（文件名包含即命中；粗剪台素材池保持全量不打折）
   $("#libSearch").oninput = (e) => { M.q = e.target.value.trim().toLowerCase(); renderPool(); };
+  const sortSel = document.getElementById("libSort");
+  if (sortSel) {
+    sortSel.value = M.sort;
+    sortSel.onchange = (e) => {
+      M.sort = e.target.value;
+      try { localStorage.setItem("sv_sort", M.sort); } catch {}
+      renderPool();
+    };
+  }
+  $("#btnDupes").onclick = findDuplicates;
+  // 文件夹批量导入：webkitdirectory 选择整夹，逐文件走既有上传队列（去重命名/队列面板全复用）
+  $("#btnImportDir").onclick = () => $("#dirInput").click();
+  $("#dirInput").onchange = (e) => { uploadFiles([...e.target.files]); e.target.value = ""; };
 
   const drop = $("#drop");
   ["dragover", "dragenter"].forEach((ev) => drop.addEventListener(ev, (e) => {
@@ -2003,14 +2503,38 @@ function bindUI() {
     if (!v) return;
     $("#nlInput").value = "";
     nlLogRow(v, "q");
-    try {
-      const r = await jpost("/api/generate", { req: v });
-      nlLogRow(`已开工：${r.title}（任务 ${r.job}）`, "a");
-      pollGenerate(r.job, r.slug);
-    } catch (e) { nlLogRow(e.message, "err"); toast(e.message, true); }
+    // 剪辑页指令栏 = 一句话剪辑（/api/media/nl，规则+LLM 桥）。
+    // 生成流水线属于「生成素材」页的向导——别把两条链路接反
+    // （曾被人改成 /api/generate，说"剪掉前3秒"会去生成新视频，核心功能直接失效）。
+    runNL(v);
   };
 
   $("#btnPlay").onclick = () => (M.playing ? pause() : startPlay());
+  // 主音量：滑杆记忆偏好，喇叭按钮=整条静音开关；段静音仍独立生效
+  const ICON_VOL = '<path d="M3 10v4h4l5 5V5L7 10H3z"/><path d="M16 8a6 6 0 010 8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>';
+  const ICON_MUTE = '<path d="M3 10v4h4l5 5V5L7 10H3z"/><path d="M16 9l6 6M22 9l-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>';
+  const applyVol = () => {
+    [VA, VB].forEach((v) => { v.volume = M.vol; });
+    const ic = $("#volIcon");
+    if (ic) ic.innerHTML = (M.muteGlobal || M.vol === 0) ? ICON_MUTE : ICON_VOL;
+  };
+  const syncClipMute = () => { try { syncVideo(); } catch {} };
+  $("#btnVol").onclick = () => {
+    M.muteGlobal = !M.muteGlobal;
+    localStorage.setItem("sv_mute", M.muteGlobal ? "1" : "0");
+    applyVol(); syncClipMute();
+  };
+  $("#vol").value = Math.round(M.vol * 100);
+  $("#vol").oninput = (e) => {
+    M.vol = clamp(+e.target.value, 0, 100) / 100;
+    if (M.vol > 0 && M.muteGlobal) {          // 拉动滑杆自动解除静音（主流习惯）
+      M.muteGlobal = false;
+      localStorage.setItem("sv_mute", "0");
+    }
+    localStorage.setItem("sv_vol", String(Math.round(M.vol * 100)));
+    applyVol(); syncClipMute();
+  };
+  applyVol();
   $("#btnStart").onclick = () => { pause(); seek(0); };
   $("#btnEnd").onclick = () => { pause(); seek(totalDur() - 0.05); };
   [VA, VB].forEach((v) => {
@@ -2026,13 +2550,13 @@ function bindUI() {
 
   const scrim = $("#exportScrim");
   $("#exportClose").onclick = $("#exCancel").onclick = () => {
-    clearInterval(_jobTimer);
+    
     scrim.classList.remove("on");
   };
   $("#exGo").onclick = startExport;
-  $("#exPreset").onchange = () => {
-    if (scrim.classList.contains("on")) openExport($("#exName").value);
-  };
+  $("#exPresetXhs").onclick = () => setExPreset("xhs");
+  $("#exPresetSrc").onclick = () => setExPreset("source");
+  $("#exName").oninput = refreshExWarn;
 
   window.addEventListener("keydown", (e) => {
     const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
@@ -2054,6 +2578,11 @@ function bindUI() {
       if ($("#exportScrim").classList.contains("on")) return $("#exportScrim").classList.remove("on");
       const ks = $("#keysScrim");
       if (ks && ks.classList.contains("on")) return ks.classList.remove("on");
+      if (M.msel.size) {                   // 多选优先被 Esc 清掉（文件管理器习惯）
+        M.msel.clear();
+        if (document.body.dataset.tab === "lib") renderPool();
+        return;
+      }
       if (typing) return document.activeElement.blur();
       if (M.sel >= 0) {                  // 没弹层可关时，Esc 先取消选择（剪映习惯）
         M.sel = -1; renderTimeline(); renderInspector();
@@ -2128,6 +2657,63 @@ function pollGenerate(job, slug) {
   tick();
 }
 
+/* ------------------------------------------------------------ 重复素材检测与清理 */
+async function findDuplicates() {
+  try {
+    const d = await jget("/api/media/duplicates");
+    if (!d.groups.length) return toast("没有发现重复素材");
+    openDupesModal(d.groups);
+  } catch (e) { toast(e.message, true); }
+}
+
+function openDupesModal(groups) {
+  let scrim = $("#dupesScrim");
+  if (!scrim) {
+    scrim = document.createElement("div");
+    scrim.className = "scrim";
+    scrim.id = "dupesScrim";
+    document.body.appendChild(scrim);
+    scrim.onclick = (e) => { if (e.target === scrim) scrim.classList.remove("on"); };
+  }
+  const rows = groups.map((g, gi) => {
+    const items = g.map((m, i) => `
+      <label class="dupitem${i === 0 ? " keep" : ""}">
+        <input type="checkbox" data-id="${esc(m.id)}" ${i === 0 ? "disabled" : "checked"}>
+        <span class="dupname" title="${esc(m.name)}">${esc(m.name)}</span>
+        <span class="dupmeta">${(m.dur || 0).toFixed(1)}s · ${m.w || "?"}×${m.h || "?"}
+          · ${Math.round((m.size || 0) / 1024)} KB${m.folder ? ` · ${esc(m.folder)}` : ""}</span>
+        <span class="duptag">${i === 0 ? "保留第一份" : "删除"}</span>
+      </label>`).join("");
+    return `<div class="dupgroup"><div class="dupkey">${g.length} 份完全相同（时长 / 分辨率 / 体积一致）</div>${items}</div>`;
+  }).join("");
+  scrim.innerHTML = `<div class="modal" style="width:640px">
+    <header><h2>重复素材</h2><button class="tbtn" id="dupClose">×</button></header>
+    <div class="body">
+      <div class="duphint">每组保留第一份，勾选的会被删除——时间线上用到它们的段也会一并移除。</div>
+      ${rows}
+    </div>
+    <footer>
+      <button class="tbtn" id="dupCancel">关闭</button>
+      <button class="tbtn primary" id="dupGo">删除勾选的重复素材</button>
+    </footer>
+  </div>`;
+  const close = () => scrim.classList.remove("on");
+  $("#dupClose").onclick = $("#dupCancel").onclick = close;
+  $("#dupGo").onclick = async () => {
+    const ids = [...scrim.querySelectorAll('.dupitem input:checked')].map(c => c.dataset.id);
+    if (!ids.length) return toast("没有勾选要删除的", true);
+    if (!confirm(`将删除 ${ids.length} 个重复素材，时间线里用到它们的段也会移除。确定？`)) return;
+    try {
+      const r = await jpost("/api/media/dedupe", { remove_ids: ids });
+      M.media = r.media || []; M.clips = r.timeline?.clips || [];
+      M.sel = -1; clampTime(); renderAll(); syncVideo(); saveSoon();
+      close();
+      toast(`已清理 ${r.removed} 个重复素材`);
+    } catch (e) { toast(e.message, true); }
+  };
+  scrim.classList.add("on");
+}
+
 async function loadRenders() {
   try {
     const d = await jget("/api/renders");
@@ -2173,9 +2759,23 @@ function playRender(slug) {
 }
 
 function renderProjects(names) {
+  M.projects = names || [M.project];        // ⋯ 菜单（删除工程）要用完整清单
   const sel = $("#projSel");
   sel.innerHTML = (names || [M.project]).map((n) =>
     `<option value="${esc(n)}" ${n === M.project ? "selected" : ""}>${esc(n)}</option>`).join("");
+}
+
+/** 删除工程：先确认，删完自动切到剩下的第一个工程（服务端禁止删当前工程）。 */
+async function deleteProject(name) {
+  if (!name || name === M.project) return toast("当前工程不能删，先切到别的工程", true);
+  if (!confirm(`删除工程「${name}」？它的时间线历史一并删除，不可恢复。`)) return;
+  try {
+    const r = await jpost("/api/media/project/delete", { name });
+    toast(`已删除工程「${name}」`);
+    const next = (r.projects || [])[0];
+    if (next && next !== M.project) await switchProject(next);
+    else renderProjects(r.projects);
+  } catch (e) { toast(e.message, true); }
 }
 
 async function switchProject(name) {

@@ -1,0 +1,112 @@
+{
+  "title": "帮助",
+  "subtitle": "",
+  "theme": "midnight",
+  "voice": {
+    "preset": {
+      "preset": "yunxi"
+    }
+  },
+  "fps": 30,
+  "size": [
+    1080,
+    1920
+  ],
+  "orientation": "portrait",
+  "lead_in": 0.0,
+  "tail": 0.4,
+  "disclosure": "AI 语音合成配音；画面为程序化渲染",
+  "bgm": null,
+  "cover": {
+    "kicker": "硬核科普",
+    "serial": "",
+    "headline": [
+      "帮助"
+    ],
+    "highlight": [
+      "帮助"
+    ],
+    "sub": "帮助。为什么？",
+    "tags": [
+      "#科普",
+      "#冷知识",
+      "#涨知识"
+    ],
+    "cta": "看到最后 →"
+  },
+  "shots": [
+    {
+      "id": "hook",
+      "min_dur": 2.67,
+      "narration": "帮助。为什么？",
+      "emphasis": [
+        "为什么？"
+      ],
+      "deck_hint": "帮助。为什么？"
+    },
+    {
+      "id": "rule",
+      "min_dur": 2.6,
+      "narration": "帮助",
+      "emphasis": [],
+      "deck_hint": "帮助"
+    },
+    {
+      "id": "reveal",
+      "min_dur": 2.6,
+      "narration": "帮助",
+      "emphasis": [],
+      "deck_hint": "帮助"
+    },
+    {
+      "id": "solve",
+      "min_dur": 4.02,
+      "narration": "帮助。你怎么看？评论区聊聊。",
+      "emphasis": [
+        "你怎么看？评"
+      ],
+      "deck_hint": "帮助。你怎么看？评论区聊聊。"
+    }
+  ],
+  "deck": {
+    "hook": {
+      "kind": "big",
+      "lines": [
+        "帮助",
+        "为什么"
+      ],
+      "style": "slam"
+    },
+    "rule": {
+      "kind": "big",
+      "lines": [
+        "帮助"
+      ],
+      "style": "wipe"
+    },
+    "reveal": {
+      "kind": "big",
+      "lines": [
+        "帮助"
+      ],
+      "style": "pop"
+    },
+    "solve": {
+      "kind": "big",
+      "lines": [
+        "帮助",
+        "你怎么看",
+        "评论区聊聊"
+      ],
+      "style": "slam"
+    }
+  },
+  "transition": {
+    "type": "fade",
+    "dur": 0.24
+  },
+  "publish_title": "帮助",
+  "kernel": "",
+  "refs": [],
+  "format": "short"
+}

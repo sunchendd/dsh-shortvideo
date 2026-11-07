@@ -4,7 +4,7 @@
 <style>
   html,body{margin:0;padding:0;overflow:hidden;background:var(--bg);
     -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
-  :root{--bg:#F7F8FA;--accent:#30A2FF;--amber:#FDB515;--ink:#15171C;--dim:#8A94A6;--line:#DDE3EC}
+  :root{--bg:#04060E;--accent:#3DE8FF;--amber:#FFC22E;--ink:#D6E0F0;--dim:#7E8FAC;--line:#D6E0F014;--panel:rgba(18,25,43,.66);--bright:#F2F7FF}
   #stage{position:relative;width:100vw;height:100vh;font-family:"Helvetica Neue",Helvetica,
          Arial,-apple-system,"PingFang SC","Noto Sans SC",sans-serif;color:var(--ink);
          padding:0 5vw;box-sizing:border-box}
@@ -16,7 +16,7 @@
   .chip{display:inline-block;padding:.8vh 1.1vh;border-radius:.6vh;font-weight:800;
         font-size:2.1vh;letter-spacing:.13em;transform:scale(.7);opacity:0}
   .chip.amber{background:var(--amber);color:#fff}
-  .chip.ghost{border:1px solid var(--line);color:var(--dim);background:#fff;letter-spacing:.05em}
+  .chip.ghost{border:1px solid var(--line);color:var(--dim);background:var(--panel);letter-spacing:.05em;backdrop-filter:blur(6px)}
   .grow{flex:1}
   #title{position:absolute;left:5vw;top:14.5vh;width:56vw;font-weight:800;font-size:6.6vh;
          line-height:1.06;letter-spacing:-.015em;clip-path:inset(0 100% 0 0)}
@@ -24,7 +24,7 @@
              transform:scaleX(0);transform-origin:0 50%}
   /* 右侧数据卡：两枚小卡，错位排布 */
   #stats{position:absolute;right:5vw;top:13.5vh;width:26vw;display:grid;gap:1.6vh}
-  .stat{background:#fff;border:1px solid var(--line);border-radius:1vh;padding:1.8vh 1.6vh;
+  .stat{background:var(--panel);border:1px solid var(--line);border-radius:1vh;padding:1.8vh 1.6vh;
         opacity:0;transform:translateX(2vw)}
   .stat b{display:block;font-size:4.6vh;font-weight:800;line-height:1;letter-spacing:-.02em}
   .stat b .u{font-size:2.4vh;color:var(--accent);margin-left:.6vh}

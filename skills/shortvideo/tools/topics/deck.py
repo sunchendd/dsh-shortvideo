@@ -42,15 +42,18 @@ def prepare(ctx):
 
 # ---------------------------------------------------------------- 工具
 
-def _note(img, text, y=None, size=48, alpha=1.0, color=None):
+def _note(img, text, y=None, size=None, alpha=1.0, color=None):
     """镜头注脚：放在字幕区上方（y≈1430），字号比字幕小、颜色更淡。
 
     字号 42→48：42px 在 240px 信息流缩略图里只有 **9.3px**、笔画 0.78px，是糊的；
     48px 对应 10.7px。9 个镜头种类共用这个入口，所以加**自动收缩**兜住长注脚，
     宁可个别长句缩回 40，也不让短句跟着一起看不清。
+    横屏：默认字号经 R.fs() 折算（48→37），显式传 size 的调用方自己负责折算。
     """
     if not text or alpha <= 0.02:
         return
+    if size is None:
+        size = R.fs(48)
     y = int(R.H * 0.745) if y is None else y
     text = str(text)
     max_w = R.W - 2 * R.GUTTER
@@ -121,10 +124,12 @@ def _big(img, t, dur, spec):
         return
     p = t / dur if dur else 1
     n = len(lines)
-    # 字号先"撑满宽度"再取最小值：原来 1 行封顶 132px、多行 112px，
+    # 字号先"撑满宽度"再取最小值：原来 1 行封顶 260px、多行 200px（3 行 156），
     # 结果「男 8 个」这种四字钩子只占半幅宽（画面墨量 1.53%，门槛 1.8% 不过）。
     # 竖屏大字报的规矩是短句要大到接近满宽，长句才靠自动收缩。
-    cap = {1: 260, 2: 200}.get(n, 156)
+    # 横屏（fs 折算后 203/156/122）：宽度翻倍不再喂给字号——省出的宽度给元素（v3），
+    # 钩子大字也按密度系数收缩（用户要求：缩小字体，靠画面元素补信息量）。
+    cap = {1: R.fs(260), 2: R.fs(200)}.get(n, R.fs(156))
     sizes = [_fit_size(ln, R.W - 200, cap) for ln in lines]
     size = min(sizes)
     line_h = int(size * 1.24)
@@ -241,11 +246,11 @@ def _bars(img, t, dur, spec):
             continue
         cy = top + row_h * i + row_h / 2
         col = R.ACCENT if i == peak else R.TILE_ON
-        S.text(img, (x0, cy - row_h * 0.24), str(it.get("label", "")), 40,
+        S.text(img, (x0, cy - row_h * 0.24), str(it.get("label", "")), R.fs(40),
                fill=R.DIM, bold=True, anchor="lm", alpha=a)
         if it.get("value"):
             # 数值右对齐在同一行的右端：两根条的数值成列，不跟着条长跑
-            S.text(img, (x1, cy - row_h * 0.24), str(it["value"]), 44,
+            S.text(img, (x1, cy - row_h * 0.24), str(it["value"]), R.fs(44),
                    fill=col, bold=True, anchor="rm", alpha=a)
         bh = int(row_h * 0.28)
         S.panel(img, (x0, cy + 8, x1, cy + 8 + bh), fill=(255, 255, 255), alpha=0.06 * a,
@@ -371,7 +376,7 @@ def _formula(img, t, dur, spec):
             out.append(cur)
         return out
 
-    size, lines = 96, wrap_at(96)
+    size, lines = R.fs(96), wrap_at(R.fs(96))
     while size > 40 and (len(lines) > 3 or max(width(ch, size) for ch in lines) > max_w):
         size -= 4
         lines = wrap_at(size)
@@ -389,15 +394,15 @@ def _steps(img, t, dur, spec):
     p = t / dur if dur else 1
     n = len(items)
     top = int(R.H * 0.32)
-    row_h = min(int(R.H * 0.42 / max(1, n)), 140)
+    row_h = min(int(R.H * 0.42 / max(1, n)), R.fs(140))
     cur = min(n - 1, int(R.clamp(p * 1.15) * n))
     for i, it in enumerate(items):
         y = top + row_h * i
         on = i <= cur
         col = R.ACCENT if i == cur else (R.TILE_ON if on else R.FAINT)
-        S.number_badge(img, 150, y + row_h / 2, i + 1, r=38, color=col,
+        S.number_badge(img, 150, y + row_h / 2, i + 1, r=R.fs(38), color=col,
                        alpha=1.0 if on else 0.45)
-        S.text(img, (230, y + row_h / 2), str(it.get("t") or it), 46,
+        S.text(img, (230, y + row_h / 2), str(it.get("t") or it), R.fs(46),
                fill=R.TEXT if on else R.DIM, bold=on, anchor="lm",
                alpha=1.0 if on else 0.55)
     if spec.get("note"):
@@ -421,7 +426,10 @@ def _bits(img, t, dur, spec):
     cols = int(spec.get("per_line") or 0) or (n if n <= 7 else 6)
     rows = math.ceil(n / cols)
     gap = 16
-    cell = min(int(spec.get("cell") or 150), int((R.W - 220 - gap * (cols - 1)) / cols))
+    # 横屏格子同时被宽高夹住（宽 1920 富余，高 1080 才是约束），字号随 cell 缩放
+    cell = min(int(spec.get("cell") or R.fs(150)),
+               int((R.W - 220 - gap * (cols - 1)) / cols),
+               int((R.H * 0.46 - gap * (rows - 1)) / rows))
     gx = R.W / 2 - (cell * cols + gap * (cols - 1)) / 2
     gy = int(R.H * 0.40) - (cell * rows + gap * (rows - 1)) / 2
     # 格子是同质小元素，没必要按镜头比例慢慢铺：2.2 秒内全部到位就够
@@ -460,8 +468,9 @@ def _digits(img, t, dur, spec):
     a = _appear(p, 0.0, _fade_frac(dur))
     hl = spec.get("highlight") or ""
     cut = spec.get("cut")
-    size = int(spec.get("size") or 64)
-    per_line = int(spec.get("per_line") or 18)
+    size = int(spec.get("size") or R.fs(64))
+    # per_line 默认随画幅宽给：横屏一行能容纳更多字符（宽度自适应收缩兜底）
+    per_line = int(spec.get("per_line") or (24 if R.LAND else 18))
     max_w = R.W - 200
     # 按字符宽度自适应字号
     while size > 26 and R.font(size, bold=True).getlength("0" * min(per_line, len(text))) > max_w:
@@ -505,7 +514,7 @@ def _digits(img, t, dur, spec):
             S.panel(img, (x - 3, y - size * 0.72, x + 3, y + size * 0.72),
                     fill=R.ACCENT, alpha=0.95 * a, radius=2)
     if spec.get("note"):
-        S.caption(img, str(spec["note"]), _appear(p, 0.5), y=int(R.H * 0.66), size=R.TS["label"])
+        S.caption(img, str(spec["note"]), _appear(p, 0.5), y=int(R.H * 0.66), size=R.fs(int(R.TS["label"])))
 
 
 def _stat(img, t, dur, spec):
@@ -562,7 +571,10 @@ def _timeline(img, t, dur, spec):
     p = t / dur if dur else 1
     n = len(items)
     layout = str(spec.get("layout") or "")
-    if layout == "v" or (layout != "h" and n <= 4):
+    # 竖版判定：显式 layout=="v" 永远竖版；否则只有竖屏才因"节点少"转竖版——
+    # 横屏宽度足够，≤4 节点也横排（竖排会浪费左右两翼）。
+    want_v = layout == "v" or (not R.LAND and layout != "h" and n <= 4)
+    if want_v:
         return _timeline_v(img, t, dur, spec)
     y = int(R.H * 0.44)
     x0, x1 = 140, R.W - 140
@@ -577,13 +589,13 @@ def _timeline(img, t, dur, spec):
         r = 26 if i == cur else 18
         col = R.ACCENT if i == cur else (R.TILE_ON if done else R.FAINT)
         S.panel(img, (cx - r, y - r, cx + r, y + r), fill=col, alpha=1.0 if done else 0.5, radius=r)
-        S.text(img, (cx, y), str(it.get("k", it.get("at", i + 1))), 30,
+        S.text(img, (cx, y), str(it.get("k", it.get("at", i + 1))), R.fs(30),
                fill=R.BG_BOT if done else R.DIM, bold=True, anchor="mm")
         a = _appear(p, _seq_at(i, n, p), _fade_frac(dur))
-        S.text(img, (cx, y + 74), str(it.get("t", "")), 38,
+        S.text(img, (cx, y + 74), str(it.get("t", "")), R.fs(38),
                fill=R.TEXT if done else R.DIM, bold=(i == cur), anchor="mm", alpha=max(a, 0.25))
         if it.get("d"):
-            S.text(img, (cx, y + 122), str(it["d"]), 28, fill=R.DIM, bold=False,
+            S.text(img, (cx, y + 122), str(it["d"]), R.fs(28), fill=R.DIM, bold=False,
                    anchor="mm", alpha=max(a, 0.2))
     if spec.get("note"):
         _note(img, spec["note"], alpha=_appear(p, 0.6))
@@ -612,14 +624,14 @@ def _timeline_v(img, t, dur, spec):
         a = _appear(p, _seq_at(i, n, p), _fade_frac(dur))
         S.panel(img, (x - r, cy - r, x + r, cy + r), fill=col,
                 alpha=1.0 if done else 0.45, radius=r)
-        S.text(img, (x, cy), str(it.get("k", it.get("at", i + 1))), 34,
+        S.text(img, (x, cy), str(it.get("k", it.get("at", i + 1))), R.fs(34),
                fill=R.BG_BOT if done else R.DIM, bold=True, anchor="mm")
         tx, ty = x + 92, cy
-        S.text(img, (tx, ty - (26 if it.get("d") else 0)), str(it.get("t", "")), 48,
+        S.text(img, (tx, ty - (26 if it.get("d") else 0)), str(it.get("t", "")), R.fs(48),
                fill=R.TEXT if done else R.DIM, bold=(i == cur), anchor="lm",
                alpha=max(a, 0.3))
         if it.get("d"):
-            S.text(img, (tx, ty + 30), str(it["d"]), 30, fill=R.DIM, bold=False,
+            S.text(img, (tx, ty + 30), str(it["d"]), R.fs(30), fill=R.DIM, bold=False,
                    anchor="lm", alpha=max(a, 0.25))
     if spec.get("note"):
         _note(img, spec["note"], y=int(R.H * 0.80), alpha=_appear(p, 0.6))
@@ -679,6 +691,16 @@ try:
 except Exception as _e:  # noqa: BLE001
     import sys as _sys
     print(f"[deck] v2 版式加载失败，退回 v1：{_e}", file=_sys.stderr)
+
+# deck v3 新增：table / kpi / line / split / diagram —— 横屏信息密度版式
+# （图表/表格/指标盘/模块图/主侧栏），默认横屏后的主力版式，见 docs/design/landscape-density.md。
+try:
+    from .deck3 import KINDS as _V3
+
+    _KINDS.update(_V3)
+except Exception as _e:  # noqa: BLE001
+    import sys as _sys
+    print(f"[deck] v3 版式加载失败：{_e}", file=_sys.stderr)
 
 
 # ---------------------------------------------------------------- 背景水印

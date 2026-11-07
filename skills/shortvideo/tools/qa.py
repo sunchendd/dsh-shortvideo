@@ -27,7 +27,9 @@ SAFE = 72                      # 平台安全边距
 CAPTION_BAND = (1600, 1740)    # 字幕所在纵向区间
 INK_MIN = 0.012                # 有内容的面积下限（1.2%）
 EDGE_MAX = 0.02                # 安全区外高亮像素上限
-LUMA_MIN = 10                  # 平均亮度过低的阈值
+LUMA_MIN = 10                  # 平均亮度过低的绝对下限（保底，现由 LUMA_REL 接管主判据）
+LUMA_REL = 0.55                # 死黑 = 低于全片中位亮度的 55%（横屏 midnight 底色 ~13，
+                               # 绝对阈值 10 会把正常深色帧误判成死黑——实测 50 号横屏样片踩中）
 CAP_MIN = 0.004
 HOOK_INK_MIN = 0.018       # 开场 0.5s 最低画面墨量（实测好片 ≥3%）                # 字幕带墨量下限
 BODY_MIN = 0.003               # 内容区墨量下限。单个巨型数字（stat）只有 ~0.5%，
@@ -158,9 +160,15 @@ def check_video(path, fps=2.0, keep_frames=False):
     edges = [r for r in rows if r["edge"] > EDGE_MAX]
     if edges:
         flags.append(f"内容进安全区：{len(edges)} 帧越界（最多 {max(r['edge'] for r in edges) * 100:.2f}%）")
-    darks = [r for r in rows if r["luma"] < LUMA_MIN]
+    # 死黑判据（自适应）：以全片中位亮度为基准，显著低于它才算死黑。
+    # 深色主题横屏底色本身只有 ~13，绝对阈值会把正常帧误杀（双向校准：
+    # 造坏样本=整段插黑帧能抓到；好样本=横屏 midnight / 竖屏浅色都不误报）。
+    lumas = sorted(r["luma"] for r in rows)
+    p50 = lumas[len(lumas) // 2] if lumas else 0.0
+    luma_thr = max(6.0, p50 * LUMA_REL)
+    darks = [r for r in rows if r["luma"] < luma_thr]
     if darks:
-        flags.append(f"死黑帧：{len(darks)} 帧平均亮度 <{LUMA_MIN}")
+        flags.append(f"死黑帧：{len(darks)} 帧平均亮度 <{luma_thr:.1f}（全片中位 {p50:.1f}）")
     # 字幕：分句之间本来就会空一下（0.2~0.4s 的淡出），只报"连续空太久"的
     run, best, best_at = 0, 0, 0.0
     for r in rows:

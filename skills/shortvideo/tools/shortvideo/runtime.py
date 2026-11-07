@@ -88,6 +88,45 @@ def type_scale():
     """
     return H / 1080.0 if W > H else W / 1080.0
 
+
+# ---------------------------------------------------------------- 横屏密度体系
+# 横屏 1920×1080 的宽度是竖屏的 1.78 倍而高度不变：沿用竖屏像素字号会把画面
+# 变成"大字报"（用户 2026-11-07 反馈）。规则：**省出来的宽度给元素（图表/表格/
+# 模块图/多栏），不给字**。deck 版式的字号一律经 fs() 折算，禁止在横屏分支里
+# 手写小一号的魔法数；栅格常量给多栏布局共用，出处 docs/design/landscape-density.md。
+LAND = False                 # True = 横屏画布（set_canvas 维护，勿手写）
+DENSITY = 1.0                # 横屏字号密度系数：fs() = px × DENSITY
+GRID = {                     # 横屏 12 栏栅格（1920×1080；出处 docs/design/landscape-info-density.md §A）
+    "margin": 96,            # 左右安全边距（横屏平台裁切比竖屏宽，72 不够）
+    "title_y": 150,          # 页眉基线（deck2.head 横屏用；标题区 y96–200）
+    "content_top": 216,      # 内容区上缘（标题区之下）
+    "content_bottom": 744,   # 内容区下缘（注脚区 744–792，字幕禁区 y≥800）
+    "cols": 12, "gutter": 24,  # 12×122px 列 + 11×24px gutter = 1728 内容宽
+}
+
+
+def set_canvas(w, h, fps=None):
+    """统一画布入口：更新 W/H/FPS 并维护横屏标志与密度系数。
+
+    make.py / preview_render.py 必须经这里改画布，不许再直接 `R.W = …`——
+    漏更新 LAND/DENSITY 会让横屏字号退回竖屏规格（正是本次要修的病根）。
+    """
+    global W, H, FPS, LAND, DENSITY
+    W, H = int(w), int(h)
+    if fps:
+        FPS = int(fps)
+    LAND = W > H
+    # 0.75（规格 0.72~0.76 的中值，docs/design/landscape-info-density.md §B）：
+    # body 58→44、label 48→36、mega 208→156。可读性下限（6 寸手机横屏 30cm）：
+    # 正文 ≥28px、注脚 ≥24px、<20px 禁止承载信息。fs() 折算后仍高于下限。
+    DENSITY = 0.75 if LAND else 1.0
+
+
+def fs(px):
+    """字号密度折算：横屏 × DENSITY（0.75），竖屏原样。返回偶数，避免半像素模糊。"""
+    v = int(px * DENSITY)
+    return v if v % 2 == 0 else v + 1
+
 # ---- 语义别名（历史名保留，别处不许再写死颜色）
 BG_TOP = INK["850"]
 BG_BOT = INK["950"]

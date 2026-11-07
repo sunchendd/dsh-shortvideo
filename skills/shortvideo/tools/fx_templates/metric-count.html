@@ -4,7 +4,7 @@
 <style>
   html,body{margin:0;padding:0;overflow:hidden;background:var(--bg);
     -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
-  :root{--bg:#F7F8FA;--accent:#30A2FF;--amber:#FDB515;--ink:#15171C;--dim:#8A94A6;--line:#E4E9F0}
+  :root{--bg:#04060E;--accent:#3DE8FF;--amber:#FFC22E;--ink:#D6E0F0;--dim:#7E8FAC;--line:#D6E0F014;--panel:rgba(18,25,43,.66);--bright:#F2F7FF}
   #stage{position:relative;width:100vw;height:100vh;font-family:"Helvetica Neue",Helvetica,
          Arial,-apple-system,"PingFang SC","Noto Sans SC",sans-serif;color:var(--ink)}
   #bgGrid{position:absolute;inset:0;
@@ -15,7 +15,7 @@
   .chip{display:inline-block;padding:.8vh 1.1vh;border-radius:.6vh;font-weight:800;
         font-size:2.1vh;letter-spacing:.12em;transform:scale(.7);opacity:0}
   .chip.blue{background:var(--accent);color:#fff}
-  .chip.ghost{border:1px solid var(--line);color:var(--dim);background:#fff;letter-spacing:.05em}
+  .chip.ghost{border:1px solid var(--line);color:var(--dim);background:var(--panel);letter-spacing:.05em;backdrop-filter:blur(6px)}
   .grow{flex:1}
   /* 主数：中等字号，左右各留出标注空间 */
   #num{position:absolute;left:0;right:0;top:26vh;text-align:center;font-weight:800;
@@ -34,7 +34,7 @@
   /* 2×2 指标卡 */
   #cards{position:absolute;left:16vw;right:16vw;top:67vh;display:grid;
          grid-template-columns:1fr 1fr;gap:1.2vw}
-  .card{background:#fff;border:1px solid var(--line);border-radius:.9vh;padding:1.7vh 1.5vh;
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:.9vh;padding:1.7vh 1.5vh;
         display:flex;align-items:baseline;gap:1vh;opacity:0;transform:translateY(1.6vh)}
   .card b{font-size:3.4vh;font-weight:800;letter-spacing:-.01em}
   .card b .u{font-size:1.9vh;color:var(--dim);font-weight:600;margin-left:.4vh}

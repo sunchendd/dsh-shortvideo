@@ -1,0 +1,127 @@
+{
+  "title": "把「green_test.mp4」和「红",
+  "subtitle": "",
+  "theme": "midnight",
+  "voice": {
+    "preset": {
+      "preset": "yunxi"
+    }
+  },
+  "fps": 30,
+  "size": [
+    1080,
+    1920
+  ],
+  "orientation": "portrait",
+  "lead_in": 0.0,
+  "tail": 0.4,
+  "disclosure": "AI 语音合成配音；画面为程序化渲染",
+  "bgm": null,
+  "cover": {
+    "kicker": "硬核科普",
+    "serial": "",
+    "headline": [
+      "把「green_",
+      "test.",
+      "mp4」和「红"
+    ],
+    "highlight": [
+      "4"
+    ],
+    "sub": "把「green_test.mp4」和",
+    "tags": [
+      "#科普",
+      "#冷知识",
+      "#涨知识"
+    ],
+    "cta": "看到最后 →"
+  },
+  "shots": [
+    {
+      "id": "hook",
+      "min_dur": 6.0,
+      "narration": "把「green_test.mp4」和「红色测试片.mp4」加到时间线末尾。为什么？",
+      "emphasis": [
+        "4",
+        "4"
+      ],
+      "deck_hint": "把「green_test.mp4」和「红色测试片.mp4」加到时间线末尾。为什么？"
+    },
+    {
+      "id": "rule",
+      "min_dur": 6.0,
+      "narration": "把「green_test.mp4」和「红色测试片.mp4」加到时间线末尾",
+      "emphasis": [
+        "4",
+        "4"
+      ],
+      "deck_hint": "把「green_test.mp4」和「红色测试片.mp4」加到时间线末尾"
+    },
+    {
+      "id": "reveal",
+      "min_dur": 6.0,
+      "narration": "把「green_test.mp4」和「红色测试片.mp4」加到时间线末尾",
+      "emphasis": [
+        "4",
+        "4"
+      ],
+      "deck_hint": "把「green_test.mp4」和「红色测试片.mp4」加到时间线末尾"
+    },
+    {
+      "id": "solve",
+      "min_dur": 6.0,
+      "narration": "把「green_test.mp4」和「红色测试片.mp4」加到时间线末尾。你怎么看？评论区聊聊。",
+      "emphasis": [
+        "4",
+        "4"
+      ],
+      "deck_hint": "把「green_test.mp4」和「红色测试片.mp4」加到时间线末尾。你怎么看？评论区聊聊。"
+    }
+  ],
+  "deck": {
+    "hook": {
+      "kind": "big",
+      "lines": [
+        "把「green_test.mp4」和「",
+        "红色测试片.mp4」加",
+        "到时间线末尾为什么"
+      ],
+      "style": "slam"
+    },
+    "rule": {
+      "kind": "big",
+      "lines": [
+        "把「green_",
+        "test.mp4」和「",
+        "红色测试片.mp4」加到时间线末尾"
+      ],
+      "style": "wipe"
+    },
+    "reveal": {
+      "kind": "big",
+      "lines": [
+        "把「green_",
+        "test.mp4」和「",
+        "红色测试片.mp4」加到时间线末尾"
+      ],
+      "style": "pop"
+    },
+    "solve": {
+      "kind": "big",
+      "lines": [
+        "把「green_test.mp4」和「",
+        "红色测试片.mp4」加",
+        "到时间线末尾你怎么看评论区聊聊"
+      ],
+      "style": "slam"
+    }
+  },
+  "transition": {
+    "type": "fade",
+    "dur": 0.24
+  },
+  "publish_title": "把「green_test.mp4」和「红",
+  "kernel": "",
+  "refs": [],
+  "format": "short"
+}

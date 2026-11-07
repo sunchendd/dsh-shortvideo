@@ -90,7 +90,8 @@ class Preview:
             _art.refresh_theme()
         except Exception:  # noqa: BLE001
             pass
-        R.W, R.H = (cfg.get("size") or [R.W, R.H])[:2]
+        _sz = (cfg.get("size") or [R.W, R.H])[:2]
+        R.set_canvas(_sz[0], _sz[1], int(cfg.get("fps") or 30))
         self.fps = int(cfg.get("fps") or 30)
 
         # theme 是全局的：多个项目交替预览时必须每次重设，否则会串色

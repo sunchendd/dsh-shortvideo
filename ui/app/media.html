@@ -17,6 +17,9 @@
     grid-template-columns:216px minmax(0,1fr);grid-template-rows:48px minmax(0,1fr);
     grid-template-areas:"top top""side main"}
   #main{grid-area:main;min-width:0;min-height:0;display:flex;flex-direction:column}
+  /* 视图显隐：inactive 一律 display:none，active 占满 #main（剪辑页是 grid） */
+  .tabpage{display:none;min-height:0}
+  .tabpage.active{display:block;flex:1;min-height:0;overflow:auto}
 
   /* ---- 左侧栏：导航（原横排标签页改成竖排导航，剪映 icon-rail 的文字版） ---- */
   #side{grid-area:side;display:flex;flex-direction:column;min-height:0;
@@ -91,22 +94,73 @@
       padding:8px 10px;font:12.5px/1.5 inherit}
   .gfield textarea{resize:vertical}
   .grow2{display:grid;grid-template-columns:1fr 220px;gap:10px}
+  /* 向导折叠区（风格/画幅与命名）：渐进披露，摘要跟随当前选择 */
+  .wfold{margin-top:12px;border:1px solid var(--line,#2a3444);border-radius:8px;
+         background:var(--bg1,#141a24)}
+  .wfold summary{list-style:none;display:flex;align-items:center;gap:6px;
+    padding:10px 12px;cursor:pointer;user-select:none;
+    font:600 12px/1 var(--sans);color:var(--ink2,#93A0B8)}
+  .wfold summary::-webkit-details-marker{display:none}
+  .wfold summary::before{content:"▸";font-size:9px;color:var(--ink3,#8A94A6)}
+  .wfold[open] summary::before{content:"▾"}
+  .wfold[open] summary{border-bottom:1px solid var(--line,#2a3444)}
+  .wfold > .stylebar,.wfold > .grow3{margin:10px 12px 12px}
   .gbtn{font:800 13px/1 inherit;color:#0B0F18;background:#3DE8FF;border:0;
         padding:12px 20px;border-radius:8px;cursor:pointer;text-decoration:none;display:inline-block}
   .gbtn:disabled{opacity:.45;cursor:default}
   .gbtn.ghost{background:none;color:var(--ink0,#E8EEF9);border:1px solid var(--line,#2a3444)}
   .gstate{font-size:12px;color:var(--dim,#8A94A6);line-height:1.6}
   /* 素材库标签：大网格 */
-  #tabLib.active .medialist{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));
-    gap:14px;padding:18px 22px}
-  #tabLib.active .medialist .mcard{display:flex;gap:12px;background:var(--bg1,#141a24);
-    border:1px solid var(--line,#2a3444);border-radius:10px;padding:10px}
-  #tabLib.active .medialist .th{width:88px;height:88px;border-radius:7px;background-size:cover;
-    background-position:center;flex:none}
-  #tabLib.active .medialist .inf{min-width:0;flex:1}
-  #tabLib.active .medialist .nm{font-size:13px;font-weight:700;overflow:hidden;
-    text-overflow:ellipsis;white-space:nowrap}
+  /* 素材库：竖版海报卡画廊（缩略图主导，信息下沉，悬停微抬升） */
+  #tabLib.active .medialist{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));
+    gap:14px;padding:18px 22px 26px}
+  #tabLib.active .medialist .mcard{display:flex;flex-direction:column;gap:0;overflow:hidden;
+    background:var(--bg1,#141a24);border:1px solid var(--line,#2a3444);border-radius:10px;
+    padding:0;transition:border-color .12s, transform .12s}
+  #tabLib.active .medialist .mcard:hover{border-color:var(--line2,#3a4557);transform:translateY(-1px)}
+  #tabLib.active .medialist .th{width:100%;height:auto;aspect-ratio:16/9;border-radius:0;
+    background-size:cover;background-position:center;flex:none;
+    box-shadow:inset 0 0 0 1px #ffffff12}
+  #tabLib.active .medialist .inf{min-width:0;flex:1;padding:9px 11px 10px;
+    display:flex;flex-direction:column;gap:3px}
+  #tabLib.active .medialist .nm{font-size:12.5px;font-weight:650;color:var(--ink0,#E8EEF9);
+    overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #tabLib.active .medialist .mt{font:10.5px/1.5 var(--mono);color:var(--ink2,#93A0B8)}
+  /* 多选：勾选卡 + 浮动操作条（文件管理器习惯） */
+  #tabLib .medialist .mcard.selx{
+    border-color:var(--accent,#3DE8FF);background:var(--accent-soft,#3de8ff14);
+    position:relative}
+  #tabLib .medialist .mcard.selx::after{
+    content:"✓";position:absolute;right:8px;top:8px;width:18px;height:18px;
+    display:grid;place-items:center;font:800 11px/1 var(--sans);color:#0B0F18;
+    background:var(--accent,#3DE8FF);border-radius:50%}
+  #selbar{
+    position:fixed;left:50%;transform:translateX(-50%);bottom:20px;z-index:800;
+    display:flex;align-items:center;gap:10px;padding:8px 12px;
+    background:var(--bg1,#141a24);border:1px solid var(--accent,#3DE8FF);border-radius:999px;
+    box-shadow:0 14px 36px #000c}
+  #selbar[hidden]{display:none}
+  #selbar b{font:700 12.5px/1 var(--sans);color:var(--accent,#3DE8FF)}
+  #selbar button{
+    font:600 12px/1 var(--sans);color:var(--ink1,#E8EEF9);background:none;
+    border:1px solid var(--line2,#3a4557);border-radius:7px;padding:7px 11px;cursor:pointer}
+  #selbar button:hover{color:var(--ink0,#E8EEF9);border-color:var(--ink3,#8A94A6)}
+  #selbar button.danger{color:var(--bad,#F87171);border-color:#f8717155}
+  #selbar button.danger:hover{background:#f8717118}
   .libbar{display:flex;align-items:center;gap:12px;padding:16px 22px 0}
+
+  /* ---- 窄屏（≤820）：侧栏变横向导航条。media.css 里同断点的规则会被
+     这份 inline 骨架按文档顺序压住（同优先级后者胜），真正生效的写这里 ---- */
+  @media (max-width: 820px) {
+    #medapp{grid-template-columns:minmax(0,1fr);
+      grid-template-rows:48px auto minmax(0,1fr);
+      grid-template-areas:"top" "side" "main"}
+    #side{flex-direction:row;align-items:center;min-height:0;
+      border-right:0;border-bottom:1px solid var(--line,#2a3444);max-height:300px}
+    #vtab{flex-direction:row;width:100%;padding:8px}
+    #vtab button{width:auto;flex:1;justify-content:center}
+    .sidepane{display:none !important}   /* 窄屏收起侧板：主区优先，归类用右键「移动到」仍可达 */
+  }
 </style>
 </head>
 <body class="med" data-tab="gen">
@@ -123,26 +177,31 @@
 
     <div class="grow"></div>
 
-    <!-- 剪辑页专属控件 -->
-    <select id="projSel" class="projsel cutonly" title="切换工程（时间线会跟着换）"></select>
-    <button class="tbtn cutonly" id="btnSaveAs" title="把当前时间线另存为一份新工程">另存</button>
+    <!-- 剪辑页专属控件：左侧工程组 · 中间 NL 指令栏 · 右侧撤销重做导出 -->
+    <div class="ctlgroup cutonly">
+      <select id="projSel" class="projsel" title="切换工程（时间线会跟着换）"></select>
+      <button class="tbtn" id="btnProjMenu" title="工程操作：另存 / 删除">⋯</button>
+    </div>
     <form class="nlbar cutonly" id="nlForm">
       <input id="nlInput" autocomplete="off" spellcheck="false"
              placeholder="一句话剪辑：导入桌面上的 a.mp4 → 把第2段剪掉前3秒（回车执行）">
       <button class="tbtn primary" type="submit" title="执行 (回车)">执行</button>
     </form>
     <span class="mtag cutonly" id="llmTag" title="LLM 桥：未配置即纯规则模式">规则模式</span>
-    <button class="tbtn cutonly" id="btnUndo" title="撤销 (⌘Z)">撤销</button>
-    <button class="tbtn cutonly" id="btnRedo" title="重做 (⇧⌘Z)">重做</button>
-    <button class="tbtn primary cutonly" id="btnExport" title="导出视频 (⌘E)">导出</button>
+    <div class="sep"></div>
+    <div class="ctlgroup cutonly">
+      <button class="tbtn" id="btnUndo" title="撤销 (⌘Z)">撤销</button>
+      <button class="tbtn" id="btnRedo" title="重做 (⇧⌘Z)">重做</button>
+      <button class="tbtn primary" id="btnExport" title="导出视频 (⌘E)">导出</button>
+    </div>
   </header>
 
   <!-- ============================================================ 左侧栏：导航 + 视图侧板 -->
   <aside id="side">
     <nav id="vtab">
-      <button data-tab="gen" class="on"><span class="ic">✨</span><span>生成素材</span></button>
-      <button data-tab="lib"><span class="ic">🗂️</span><span>素材库</span></button>
-      <button data-tab="cut"><span class="ic">✂️</span><span>剪辑</span></button>
+      <button data-tab="gen" class="on"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 3v4M21 5h-4"/></svg><span>生成素材</span></button>
+      <button data-tab="lib"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/></svg><span>素材库</span></button>
+      <button data-tab="cut"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="2.6"/><circle cx="6" cy="18" r="2.6"/><path d="M8.2 7.8L20 19M8.2 16.2L20 5M12.5 12h.01"/></svg><span>剪辑</span></button>
     </nav>
 
     <!-- 侧板·生成素材：流程说明 -->
@@ -220,7 +279,7 @@
             <label>这条素材要讲什么（一句话）</label>
             <textarea id="wizGoal" rows="3"
               placeholder="例：为什么 vLLM 的 PagedAttention 能把吞吐提一倍"></textarea>
-            <div class="gstate">下一步：AI 写分镜（自动通过，可回改）→ 逐镜出画面 → 渲染成片。每一步都能改。</div>
+            <div class="gstate">下一步：写分镜 → 逐镜出画面 → 渲染成片，每步可改。</div>
           </div>
           <div id="wzMLink" class="gfield" hidden>
             <label>文章 / 页面链接</label>
@@ -235,30 +294,37 @@
             <div id="matParams"></div>
             <div class="gstate">模板模式不经过剧本：按参数直接出画面，走同样的渲染出口。</div>
           </div>
-          <!-- 风格解析条：输入（文字/图片/链接）解析出的配色与主题，可手动换 -->
-          <div class="stylebar" id="wizStyleBar">
-            <span class="stitle">风格</span>
-            <span class="swatches" id="wizStyleSwatches"></span>
-            <select id="wizStyleTheme" title="换一套主题（画面与字幕配色都跟着换）"></select>
-            <span class="gstate" id="wizStyleMood">点「下一步」时自动从输入里解析风格</span>
-          </div>
-          <div class="grow3 gfield">
-            <div>
-              <label>画幅</label>
-              <select id="wizOri">
-                <option value="portrait" selected>竖屏</option>
-                <option value="landscape">横屏</option>
-              </select>
+          <!-- 风格：自动解析为主，手动换主题是少数路径 → 折叠（摘要跟随状态） -->
+          <details class="wfold" id="wizStyleFold">
+            <summary id="wizStyleSummary">风格 · 下一步时自动从输入解析</summary>
+            <div class="stylebar" id="wizStyleBar">
+              <span class="stitle">风格</span>
+              <span class="swatches" id="wizStyleSwatches"></span>
+              <select id="wizStyleTheme" title="换一套主题（画面与字幕配色都跟着换）"></select>
+              <span class="gstate" id="wizStyleMood">点「下一步」时自动从输入里解析风格</span>
             </div>
-            <div>
-              <label>分辨率</label>
-              <select id="wizRes"></select>
+          </details>
+          <!-- 画幅/分辨率/命名：有合理默认 → 折叠（摘要跟随选择） -->
+          <details class="wfold" id="wizSpecFold">
+            <summary id="wizSpecSummary">画幅与命名 · 横屏 1920×1080</summary>
+            <div class="grow3 gfield">
+              <div>
+                <label>画幅</label>
+                <select id="wizOri">
+                  <option value="landscape" selected>横屏</option>
+                  <option value="portrait">竖屏</option>
+                </select>
+              </div>
+              <div>
+                <label>分辨率</label>
+                <select id="wizRes"></select>
+              </div>
+              <div>
+                <label>素材名</label>
+                <input id="wizName" placeholder="留空自动起名">
+              </div>
             </div>
-            <div>
-              <label>素材名</label>
-              <input id="wizName" placeholder="留空自动起名">
-            </div>
-          </div>
+          </details>
           <div style="margin-top:18px;display:flex;gap:10px;align-items:center">
             <button class="gbtn" id="wizNext">下一步</button>
             <span class="gstate" id="wizGoalState"></span>
@@ -272,6 +338,7 @@
             <span class="pill" id="wizBoardMeta"></span>
           </div>
           <div class="shots" id="wizShots"></div>
+          <div class="scorebox" id="wizScoreBox" hidden></div>
           <div class="wfoot">
             <button type="button" class="tbtn" id="wizRescript"
                     title="重新写分镜（会清掉已生成的画面）">换剧本</button>
@@ -293,6 +360,7 @@
               <button type="button" class="tbtn" id="wizToLib">去素材库</button>
               <button type="button" class="gbtn ghost" id="wizAgain">再做一条</button>
             </div>
+            <div class="scorebox" id="wizFinalScore" hidden style="margin-top:14px"></div>
           </div>
         </div>
 
@@ -304,12 +372,20 @@
       <div class="crumbs" id="crumbs"></div>
       <div class="libbar">
         <button class="gbtn" id="btnUploadLib">＋ 上传素材文件</button>
+          <button class="tbtn" id="btnImportDir" title="选择一个文件夹，里面的视频全部导入素材池">📁 导入文件夹</button>
+          <input type="file" id="dirInput" webkitdirectory multiple hidden>
         <input class="libsearch" id="libSearch" autocomplete="off" spellcheck="false"
                placeholder="搜索素材名…（剪映式：边打字边过滤）">
+        <button class="tbtn" id="btnDupes" title="按内容指纹（体积/时长/分辨率）查找重复素材，一键清理">⧉ 查找重复</button>
+        <select id="libSort" class="libsort" title="素材排序（记忆偏好）">
+          <option value="new">最新导入</option>
+          <option value="old">最早导入</option>
+          <option value="name">名称 A-Z</option>
+          <option value="dur">时长 优先长</option>
+        </select>
         <span style="font-size:12px;color:var(--dim)">双击预览，<b style="color:var(--ink1,#E8EEF9)">右键素材</b>可下载 / 重命名 / 移动到文件夹 / 删除；素材可直接拖到左侧文件夹归类。</span>
         <div style="flex:1"></div>
         <span class="pill" id="poolCount">0</span>
-        <span class="pill" id="uploadPct" hidden></span>
       </div>
       <div class="medialist" id="medialist2"></div>
     </section>
@@ -333,8 +409,9 @@
           <video id="filmB" class="voff" playsinline preload="auto"></video>
           <span class="badge" id="clipBadge"></span>
           <span class="livetag" id="scaleTag"></span>
+          <div id="stageHint" class="stagehint" hidden>按 <b>空格</b> 播放 · <b>L</b> 加速预览</div>
         </div>
-        <div class="transport">
+        <div class="transport" title="临近段尾会提前预载下一段，跨段无缝">
           <button id="btnStart" title="回到开头 (Home)">
             <svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 5h2v14H6zM20 5v14L9 12z"/></svg>
           </button>
@@ -347,7 +424,13 @@
           <span class="tc"><b id="tcNow">00:00.0</b> / <span id="tcTotal">00:00.0</span></span>
           <span class="pill" id="clipPill">—</span>
           <span class="pill" id="ratePill" hidden title="连按 L 加速，按 K 或空格恢复 1x">1×</span>
-          <span class="pill" id="seamNote" title="临近段尾会提前预载下一段">段间已预载 · 成片连续</span>
+          <span class="pill swap" id="swapNote" hidden>已无缝换段</span>
+          <div class="grow"></div>
+          <!-- 主音量：主流传输控制；与"段静音"独立（段静音优先） -->
+          <button id="btnVol" title="静音/取消静音 (整条时间线)">
+            <svg id="volIcon" viewBox="0 0 24 24" fill="currentColor"><path d="M3 10v4h4l5 5V5L7 10H3z"/><path d="M16 8a6 6 0 010 8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          </button>
+          <input type="range" id="vol" min="0" max="100" value="100" title="音量">
         </div>
       </main>
 
@@ -360,12 +443,15 @@
           <h3>素材信息</h3>
           <div id="mediaProps" class="meta">还没选素材。</div>
         </section>
-        <section class="sect grow" style="display:flex;flex-direction:column;min-height:0;">
-          <h3>指令日志</h3>
-          <div class="nllog" id="nlLog" style="max-height:170px"></div>
-          <h3 style="margin-top:12px">成品 <span class="pill" id="renderCount">0</span></h3>
+        <!-- 流水线产物折叠收起（渐进披露）：粗剪时它们是背景信息 -->
+        <details class="sect fold">
+          <summary>指令日志 <span class="pill" id="nlCount">0</span></summary>
+          <div class="nllog" id="nlLog" style="max-height:220px"></div>
+        </details>
+        <details class="sect fold">
+          <summary>成品 <span class="pill" id="renderCount">0</span></summary>
           <div class="rlist" id="renderList"></div>
-        </section>
+        </details>
       </aside>
 
       <section class="timeline">
@@ -373,15 +459,14 @@
           <span id="tlInfo">—</span>
           <span class="tllegend"><i class="k video"></i>剪辑（拖边缘去废镜头、拖中间排顺序）</span>
           <div class="grow"></div>
-          <!-- 剪映式就地工具组：最高频的粗剪操作长在时间线上，不用抬头找顶栏 -->
+          <!-- 剪映式就地工具组：默认只留高频命令；静音走检查器/右键/M 键，速查走 ? -->
           <div class="tltools">
             <button class="tbtn" id="btnSplit" title="在播放头处分割选中段 (S / B)">✂ 分割</button>
-            <button class="tbtn" id="btnMuteTl" title="选中段静音/取消 (M)">🔇 静音</button>
             <button class="tbtn" id="btnDelTl" title="删除选中段 (⌫)">删除</button>
             <span class="tlsep"></span>
             <button class="tbtn magnet" id="btnSnap" title="吸附：拖动/裁剪时磁吸到相邻段边缘和播放头" aria-pressed="true">🧲 吸附</button>
-            <button class="tbtn" id="btnFit" title="缩放到完整时间线 (⇧Z)">适配</button>
-            <button class="tbtn" id="btnKeys" title="快捷键速查 (?)">⌨ 快捷键</button>
+            <button class="tbtn" id="btnFit" title="缩放到完整时间线 (⇧Z)">⇿ 适配</button>
+            <button class="tbtn iconbtn" id="btnKeys" title="快捷键速查 (?)">?</button>
           </div>
           <div class="zoom">
             <span>缩放</span>
@@ -406,19 +491,31 @@
   <div class="modal">
     <header><h2>导出视频</h2><button class="tbtn" id="exportClose">×</button></header>
     <div class="body">
-      <div class="row2">
-        <div class="field">
-          <label>规格</label>
-          <select id="exPreset">
-            <option value="xhs">竖屏 1080×1920 · 30fps（其他比例留黑边）</option>
-            <option value="source">跟随第一段分辨率</option>
-          </select>
+      <div class="field">
+        <label>规格</label>
+        <div class="excards" role="radiogroup" aria-label="导出规格">
+          <button type="button" class="excard" id="exPresetXhs" role="radio" aria-checked="true">
+            <b>竖屏 1080×1920 · 30fps</b><span>推荐 · 其他比例自动留黑边</span>
+          </button>
+          <button type="button" class="excard" id="exPresetSrc" role="radio" aria-checked="false">
+            <b>跟随第一段分辨率</b><span>原比例 · 高度取偶数</span>
+          </button>
         </div>
-        <div class="field">
-          <label>文件名</label>
-          <input id="exName" placeholder="export" value="export">
-        </div>
+        <input type="hidden" id="exPreset" value="xhs">
       </div>
+      <div class="field">
+        <label>文件名</label>
+        <input id="exName" placeholder="export" value="export">
+        <div class="exwarn" id="exNameWarn" hidden></div>
+      </div>
+      <details class="explain">
+        <summary>导出说明</summary>
+        <ul>
+          <li>无声素材自动补静音轨；成片时长以 ffmpeg 实际输出为准。</li>
+          <li>成片存于本仓库 <code>media/exports/</code>；同名文件会被覆盖。</li>
+          <li>导出完成后可直接下载，或回「素材库」把它当素材继续用。</li>
+        </ul>
+      </details>
       <div class="meta" id="exMeta">—</div>
       <div style="margin-top:14px;display:flex;align-items:center;gap:10px">
         <div class="progress" style="flex:1"><i id="exBar"></i></div>
@@ -460,6 +557,7 @@
   </div>
 </div>
 
+<div id="upPanel" hidden></div>
 <div class="toasts" id="toasts"></div>
 <input type="file" id="fileInput" accept="video/*,.mkv,.ts,.flv,.wmv" multiple hidden>
 <script src="/app/media.js"></script>
