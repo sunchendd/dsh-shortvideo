@@ -1,7 +1,7 @@
 ---
 name: shortvideo
-description: 零 GPU 竖屏短视频制作工作流：从任意知识题材生成"钩子-规则-原理-高潮-实战"五段式讲解视频（1080x1920, H.264+AAC, 微软神经配音, 中文字幕）。纯程序化视觉（Pillow 逐帧渲染），无文生图、无文生视频。
-whenToUse: 用户想制作知识讲解/数学/科普类竖屏短视频，或要求"生成短视频/做一条视频/短视频工作流"且本机无 GPU 时。已知范例：九宫格熄灯（矩阵求逆）、排序算法可视化、单位换算推导。
+description: 短视频工作台（侧边栏插件）的制作工作流：①程序化竖屏讲解视频——从知识题材生成"钩子-规则-原理-高潮-实战"五段式（1080x1920, H.264+AAC, 配音字幕, Pillow 逐帧渲染, 零 GPU）；②AI 文生视频——一句话走 RunComfy 云端（HappyHorse/Seedance/Kling/Wan），完成自动进素材库，时间线剪辑导出。含五道工序门禁、看板验收与 agent 交互命令（sv run/report）。
+whenToUse: 用户想制作知识讲解/数学/科普类竖屏短视频，或要"生成短视频/做一条视频"，或要 AI 文生视频素材（真实感画面、风光、广告镜头）并剪辑成片时。
 ---
 
 # shortvideo —— 零 GPU 短视频工作流
@@ -68,6 +68,11 @@ PY         = $SKILL_DIR/.venv/bin/python
 所以直接 `python3 $TOOLS/make.py ...` 也不会报 ImportError。
 
 ### 第 1 步：选题脚本（你写，不跑代码）
+
+> **必读 [docs/screenwriting-rules.md](../../docs/screenwriting-rules.md)**：
+> 钩子 ≤13 字（首句 5-8 字更狠）、每镜 1 个信息点、断句只用逗号句号、
+> Humanizer 扫 AI 味（禁播报腔/AI 连接词/规格表朗读）、§6 有定稿范例。
+> lint（make.py AI_CRUTCH）会自动拦 AI 味禁词。
 
 向用户确认题材与核心知识点后，直接写出 `content.json`（放 `project/` 下）：
 
@@ -168,6 +173,42 @@ $PY $TOOLS/make.py --content content.json --topic deck --out out/x.mp4 --preview
 | `quote` | 引用卡（大引号字位 + 引文 ≤3 行 + 关键词下划线 + 来源行） | 权威论断、论文结论 |
 
 竖屏也能渲染（自动回退），但按横屏设计；竖屏历史版式逐像素不变（fs 恒等）。
+**fx 模板家族（`topics/fx_templates/land-*.html`，网页前端实现）**——同一套信息结构，
+HTML→Chrome 逐帧截屏（dpr2 超采样），质感与动效上限更高（玻璃卡/SVG 画线/数字滚动/呼吸环）。
+8 个模板：`land-hook / land-table / land-chart / land-split / land-diagram / land-donut /
+land-iconcallout / land-kpi`，defaults 即真实样片内容，`htmlfx.py gen --template land-*` 开箱可用。
+用 `kind:"fx" + template:"land-*"` 引用；注意 dpr=2 下禁 feTurbulence/大面积 blur/≥3 张半透明卡
+（Chrome 软合成会楔死截屏，详见 findings 第四轮）。渲染成本：首次全量截帧约 3 分钟，之后缓存秒开。
+向导「一句话」模式已接入：LLM 分镜会收到 land-* 目录（id+params 键），产出
+`template+params` 镜头直接由模板生成页面（不认识的模板/参数会被过滤，宁缺毋滥）。
+
+## Agent 交互（人-DSH-插件：人只出选题和决策，DSH 编排执行，插件提供工序与画面）
+
+```
+人 ──对话──> DSH agent ──文件+CLI──> 视频工作台插件（流水线）
+                │                         └── agent.log / 看板（人随时查看进度与产物）
+                └── 渲完拿成片+封面+报告 回问人：封面选哪张 / 要不要发
+```
+
+**日常命令（DSH 侧只要这四个，全部幂等可重入）**：
+
+| 命令 | 干什么 | 退出码契约 |
+|---|---|---|
+| `sv status [slug]` | 五道工序状态表（script/render/assets/qa/deliver，●=成片） | 0 |
+| `sv run <slug> [到哪步]` | 缺哪步跑哪步，直到 deliver；每步日志追加 `out/<slug>/agent.log` | 0=全过；非 0 时 stdout 末尾必有人话原因+修复提示 |
+| `sv report <slug>` | 人话门禁报告（score/发布可行/前3秒/画面体检），写 `out/<slug>/report.md` | 同上 |
+| `sv qa <slug>` | 全仓口径 verify.sh（含库级横比，人工复核用） | 同上 |
+
+**典型 agent 循环**：`sv status` 挑欠账 → 写/改 content.json → `sv run <slug>` →
+非 0 则 `sv report <slug>` 读人话原因 → 修复（删字/改版式/重渲）→ 再 run → 全绿后
+拿成片+封面路径回问人。fx 模板引用：`deck.<shot> = {"kind":"fx","template":"land-*","params":{...}}`。
+
+**故障→动作表（不用猜）**：
+- `配音降级为静音占位` → `make.py --clean` 重跑（网抖重跑通常即好；不是文案问题，别删字）
+- `N 字超单镜上限 38` → 删字（含标点）；solve 镜要留 11 字给互动引导
+- `fx 截帧卡住` → 看 build/fx/<shot>/ 是否在出帧（首次 3 分钟/镜正常，缓存后秒开）
+- `qa 红但本条全绿` → 横比门噪音（别的项目存量问题），以 checklist --only 为准
+- 服务端看板模式：`SV_VIEWER=1 sv app` = 界面只读（POST 全 403），制作只走 agent
 新建项目默认横屏：draft.py 不传 orientation 即横屏，向导「画幅」默认横屏；
 要竖屏显式传 `portrait`。
 
@@ -844,3 +885,52 @@ $PY $TOOLS/studio.py --dir examples --render --from-score 90   # 只渲达标的
 - 无 BGM；需要时后期在剪映里垫低音量鼓点
 - 配音是合成语音：平台要求显著标识"AI 合成"，片尾/简介里要写明
 - 复杂 3D/真实照片类题材不适合（程序化视觉的表达边界）
+
+## AI 文生视频（RunComfy · 2026-11-30 并入视频工作台插件）
+
+上面六步是"程序化画面"生产线；要**真实感画面**（实拍质感、真人、风光、广告镜头）
+走插件内置的 AI 文生视频：画面由 RunComfy 云端模型生成，本机零 GPU，
+完成后自动进工作台素材池（media/files），可以直接进时间线剪辑导出。
+
+**三条路（同一后端，选顺手的）**：
+
+1. 界面：侧边栏「视频工作台」是极简工作室，生成有两种模式——
+   **🧭 免费出片**（默认）：一句话 → `/api/wizard/auto`（LLM 分镜 → 本地逐帧渲染
+   → 免费配音字幕 → 自动进素材池），LLM 桥配 `media/llm.json`（本机已接智谱
+   coding plan，glm-5.3-flash）或 `LLM_*` 环境变量；**✨ AI 视频**：RunComfy 云端
+   （需登录，按量计费）。进度卡在素材墙，`GET /api/job?id=` 轮询；
+2. agent 工具：`shortvideo` 工具的 `t2v_generate` 动作（RunComfy 云端；提交即返回
+   任务卡，`t2v_jobs` 轮询，完成后 `media_id` 就是素材池里的 id）；免费路走
+   `POST /api/wizard/auto {goal, orientation}`；
+3. HTTP 直连：`/api/wizard/auto`（免费）或 `/api/t2v/generate`（RunComfy）。
+
+**界面分工（2026-11-30 改版）**：`/` 是给人的极简工作室（出片-看片-验收）；
+完整工作台（向导 / 时间线剪辑 / 文件夹管理）在 `/app/media.html`，界面无人脸入口，
+人与 agent 都可直达——管线类操作优先走 `sv` 命令。
+
+**模型路由（与 ai-video-generation skill 口径一致）**：
+
+| 场景 | model id |
+|---|---|
+| 通用默认（Arena #1，自带音效，1080p 最长 15s） | `happyhorse-1-0` |
+| 电影感 / 多参考 / 21:9 | `seedance-v2-pro`（快版 `seedance-v2-fast`） |
+| 终极画质交付（贵） | `kling-3-0-4k` |
+| 成本敏感批量 | `kling-2-6-pro` |
+| 口播对口型（audio_url 传 MP3 URL） | `wan-2-7` |
+
+**Prompt 写法**：主体 + 动作 + 场景一句声明式；音效直接写 `Audio: …`
+（HappyHorse/Seedance 原生出声）；运动动词 > 形容词堆叠；
+多镜叙事显式写"然后镜头切到…"。该模型不吃的参数后端会直接拒（前端置灰），
+不会静默丢弃。
+
+**前置条件（不满足时显式报错，绝不静默降级）**：
+
+```bash
+npm i -g @runcomfy/cli   # CLI（插件会自动定位 /opt/homebrew/bin 等常见路径）
+runcomfy login           # 一次即可；或环境变量 RUNCOMFY_TOKEN
+```
+
+**与程序化生产线的关系**：AI 生成的是"素材"不是"成片"——要配音、字幕、
+门禁、交付包，把 AI 素材拖进「剪辑」时间线走既有导出流程；要整条科普片
+还是走六步流水线（`sv run`）。看板（/boardview，只读）验收五道工序，
+AI 任务进度看「AI 视频」标签的任务卡。

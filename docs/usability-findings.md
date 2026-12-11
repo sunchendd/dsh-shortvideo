@@ -252,3 +252,60 @@ LLM 未配置时走确定性兜底分镜，但阶段②的进度文案仍是
    给一条显式报错，防新用户重蹈。
 3. **fx 通道与 v3 的分工**（规格 §D）：氛围动效/3D 感走 fx（HTML→Chrome），
    信息承载走 v3（Pillow 可门禁）——文案里要写清，避免把必读内容塞进 fx。
+
+---
+
+## 第四轮实测：fx 模板家族（网页前端大师，2026-11-07 傍晚）
+
+> 用户裁定：Pillow 版式质感不够，画面改用 HTML 写。派网页前端大师代理按 fx 契约
+>（`seek(t)` 确定性、1920×1080、单文件自包含）实现 8 个 `land-*` 模板
+>（hook/table/chart/split/diagram/donut/iconcallout/kpi），单文件 12~17KB、无外部资源，
+> defaults 即真实样片内容，`htmlfx.py gen` 开箱可用。
+
+### 交付与验收
+
+- 整片 fx 版样片 `50-landscape-demo-fx`：8 镜全部 fx，1083 帧 3840×2160 超采样截帧
+  零失败，`score 94/100 [S]`、hookaudit **0.2s 最长静帧**（fx 页面持续微动的红利）、
+  qa 无告警、画面墨量 5.8%（Pillow 版 2.8%——信息密度翻倍）；
+- 自检迭代修掉 7 个真实 bug（父级 opacity 未被 seek 驱动导致整段不可见、
+  高亮光带误刷全表、边标签透明度写错层等）——全部经真实渲染逐帧发现，不是看代码猜的。
+
+### 重要发现：dpr=2 下 Chrome 软件合成会楔死 captureScreenshot
+
+复现实验确认的触发物（fps≥15 逐帧截屏时）：① SVG `feTurbulence` 噪点层；② 大面积
+`filter:blur(72px)` 发光层；③ **≥3 张中型半透明/渐变卡同屏**。模板层已全部规避
+（噪点删除、发光并入背景 2 层 radial、多卡重构为「单张大卡＋竖分隔线分格」），
+配套 will-change 提升、translate3d 粒子、getTotalLength 缓存、15Hz 量化。
+**代价**：卡片从不透明纯白替代半透明玻璃（1080p 成片观感几乎无差）。
+这条要写进 htmlfx.md 的模板编写须知——任何新 fx 模板都会踩。
+
+### 打分器口径缺口（待办）
+
+`score.py` 的「画面类型 ≥3 种 kind」按 deck kind 字段计数，全 fx 项目 8 个镜头都是
+kind=fx 被判「类型不足」扣 6 分——但实际 8 个模板的视觉差异远大于 8 个 Pillow kind。
+建议：kind=fx 时按 fx 页面模板 id 计数。
+
+### 双轨并存的使用建议
+
+- **要质感/动效/图表动画** → fx 模板（`kind: "fx" + template: "land-*"`），代价是
+  首次截帧慢（dpr2 全量 1083 帧约 3 分钟，之后按 html mtime 缓存秒开）、改一个字节重渲整镜
+- **要批量出片/纯 CLI/可门禁的像素级一致性** → deck v3（Pillow），渲染 3s/条
+- 两者内容 schema 同构（同信息结构不同实现），同一 content.json 可以混排：
+  钩子/数据镜用 fx，列表镜用 v3
+
+---
+
+## 追加：看板插件三轮联调教训（2026-11-08）
+
+1. **宿主 `/api/*` fetch 路由有鉴权层**：client 侧 `fetch('/api/svboard')` 拿到 401
+   （外部 curl 同样 unauthorized），探测永远失败 → 永远显示"没在跑"。
+   而 **webServer prefix 注册（iframe 加载 `/boardview/...`）无鉴权、工作正常**
+   （fatal 崩溃恰好发生在这条路径的代理回调里，反证它是通的）。
+   教训：插件 client 判断自家服务状态，别走 `/api/*` 探测路由——直接渲染 iframe，
+   让 prefix 代理 + 页面内轮询 + 兜底页 meta refresh 三层自愈。
+2. **插件未捕获异常 = 宿主 fatal**：textual rewrite 路径的 ReferenceError 把整个
+   DSH 应用打崩（crash-2026-11-08T04-53-57）。所有 handler 必须 safeEnd 级兜底；
+   `node --check` 查不出运行时未定义引用，`tools/host-sim.mjs`（mock 宿主真跑四路径）
+   是发版唯一防线。
+3. **Electron 宿主 PATH ≠ 终端 PATH**：子进程候选一律绝对路径优先
+   （repo/.venv/bin/python、/usr/sbin/lsof），PATH 名只做回退。

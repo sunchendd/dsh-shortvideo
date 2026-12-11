@@ -30,6 +30,14 @@
   --accent-soft: #4d6bfe26;
 }
 
+/* 浅色主题：品牌渐变去掉深 navy 尾巴（那是"太黑了"的元凶之一），
+   换成亮蓝系，白字对比度仍在 4.5:1 以上。 */
+html[data-theme="light"] #medapp {
+  --sv-grad: linear-gradient(135deg, #4d6bfe, #2b5cd0 58%, #6f95e8);
+  --sv-gold: #b98a1d;   /* 金色标签在浅底上加深才读得清 */
+  --sv-cream: #8d8677;
+}
+
 /* ---- 视图显隐兜底：内联块重构时丢过这条，丢了三视图叠影互相拦点击 ---- */
 #medapp #main .tabpage { display: none; }
 #medapp #main .tabpage.active { display: block; flex: 1 1 0; min-height: 0; overflow-y: auto; }

@@ -35,3 +35,13 @@ examples/.theme-previews/
 
 # 视频工作台的本地素材与导出（不该进 git）
 media/
+
+# 本地模型权重 / 第三方运行时 / 工作台本地工程：GB 级大文件，保持本地可用、不进仓库
+/asset/
+/checkpoints/
+/models/
+/projects/
+
+# fish-speech 是上游第三方源码的本地拷贝（含 .venv 与模型），只保留启动脚本
+/fish-speech/*
+!/fish-speech/start_server.sh

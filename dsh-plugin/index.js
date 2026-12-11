@@ -28,17 +28,22 @@ export const name = 'shortvideo';
 export const inject = ['webServer', 'connection', 'tools'];
 
 /** Same-origin mount points. One sidebar panel, one backend process:
- *  /videowork  → 视频工作台（侧边栏面板指向这里；上传/剪辑实拍视频）
+ *  /videowork  → 视频工作台（侧边栏面板指向这里；上传/剪辑实拍视频 + AI 文生视频）
  *  /shortvideo → 帧级剪辑台（/app/…；只保留直连挂载，侧边栏已无独立入口，
  *                工作台页面里也没有跳过去的链接）
- *  面板页发起的内部请求会被 rewrite 统一归到 /shortvideo/*
- *  ——两个挂载指向同一条后端，跨挂载引用同源可用。 */
-const PREFIXES = ['/shortvideo', '/videowork'];
+ *  /boardview  → 视频看板（原 @local/dsh-board 插件的只读验收端，2026-11-30 并入：
+ *                项目×五道工序灯 / 成片播放 / agent.log tail / 门禁报告。纯 GET，
+ *                非只读不正确——与看板「只读闸」契约一致）
+ *  面板页发起的内部请求会被 rewrite 统一归到所属前缀下
+ *  ——三个挂载指向同一条后端，跨挂载引用同源可用。 */
+const PREFIXES = ['/shortvideo', '/videowork', '/boardview'];
 const PREFIX = PREFIXES[0];
+/** 只读挂载：除 GET/HEAD 外一律 405（看板零操作契约）。 */
+const READONLY_PREFIXES = new Set(['/boardview']);
 /** Host action route the sidebar calls. */
 const ROUTE = '/api/shortvideo';
 /** Actions shared by the route and the tool. */
-const ACTIONS = ['status', 'start', 'stop', 'restart'];
+const ACTIONS = ['status', 'start', 'stop', 'restart', 't2v_status', 't2v_generate', 't2v_jobs'];
 /** Absolute paths the editor emits that must become prefix-relative. */
 const REWRITE_PREFIXES = ['/api/', '/files/', '/app/', '/batch'];
 /** Response types worth buffering for a rewrite; everything else streams. */
@@ -255,12 +260,53 @@ export function apply(ctx, config = {}) {
     };
   }
 
-  async function run(action) {
+  /** 确保编辑器在跑（t2v 动作的前置）；起不来抛错给调用方。 */
+  async function ensureUp() {
+    if (await probe()) return;
+    const started = await start();
+    if (!started.running) throw new Error(started.error ?? '短视频服务没能启动');
+  }
+
+  /** 调编辑器自己的 HTTP API（agent 侧 t2v 动作与界面同一条后端路径）。 */
+  function backendApi(portNum, method, path, body) {
+    return new Promise((resolveApi, rejectApi) => {
+      const payload = body === undefined ? null : Buffer.from(JSON.stringify(body), 'utf8');
+      const request = http.request({
+        host: '127.0.0.1', port: portNum, method, path,
+        headers: payload === null ? {} : { 'content-type': 'application/json', 'content-length': payload.length },
+      }, (answer) => {
+        const chunks = [];
+        answer.on('data', (chunk) => chunks.push(chunk));
+        answer.on('end', () => {
+          const text = Buffer.concat(chunks).toString('utf8');
+          let data;
+          try { data = JSON.parse(text); } catch { data = { raw: text.slice(0, 500) }; }
+          if ((answer.statusCode ?? 500) >= 400) rejectApi(new Error(data?.error ?? `HTTP ${answer.statusCode}`));
+          else resolveApi(data);
+        });
+      });
+      request.on('error', rejectApi);
+      request.setTimeout(30000, () => request.destroy(new Error('后端 API 超时')));
+      if (payload !== null) request.write(payload);
+      request.end();
+    });
+  }
+
+  async function run(action, args = {}) {
     switch (action) {
       case 'status': return status();
       case 'start': return start();
       case 'stop': return stop();
       case 'restart': stop(); return start();
+      case 't2v_status': await ensureUp(); return backendApi(port, 'GET', '/api/t2v/status');
+      case 't2v_jobs': await ensureUp(); return backendApi(port, 'GET', '/api/t2v/jobs');
+      case 't2v_generate': {
+        await ensureUp();
+        return backendApi(port, 'POST', '/api/t2v/generate', {
+          prompt: args.prompt, model: args.model, duration: args.duration,
+          aspect_ratio: args.aspect_ratio, resolution: args.resolution, seed: args.seed,
+        });
+      }
       default: throw new Error(`unhandled action: ${action}`);
     }
   }
@@ -329,6 +375,15 @@ export function apply(ctx, config = {}) {
       kind: 'prefix',
       path: mountPrefix,
       handler: async (request, response) => {
+        // 只读挂载闸（看板）：写请求一律 405，提示制作走 agent / sv 命令。
+        if (READONLY_PREFIXES.has(mountPrefix) && !['GET', 'HEAD'].includes(request.method ?? 'GET')) {
+          const payload = Buffer.from(JSON.stringify({
+            error: '看板只读：制作请走 DSH agent / sv 命令（status · run · report）',
+          }), 'utf8');
+          response.writeHead(405, { 'content-type': 'application/json; charset=utf-8', 'content-length': String(payload.length) });
+          response.end(payload);
+          return;
+        }
         if (!(await probe())) {
           const started = await start();
           if (!started.running) {
@@ -356,7 +411,7 @@ export function apply(ctx, config = {}) {
         return json({ error: '请求体不是 JSON' }, 400);
       }
       try {
-        return json(await run(String(body?.action ?? 'status')));
+        return json(await run(String(body?.action ?? 'status'), body ?? {}));
       } catch (error) {
         ctx.logger?.warn?.(`shortvideo: action failed: ${error?.message ?? error}`);
         return json({ error: error?.message ?? String(error) }, 400);
@@ -366,11 +421,23 @@ export function apply(ctx, config = {}) {
 
   ctx.effect(() => ctx.tools.register({
     name: 'shortvideo',
-    description: '本地短视频工作台：查看/启动/停止剪辑台服务（DSH 侧边栏「短视频」里直接使用，无需记端口）。',
+    description: '本地短视频工作台（侧边栏「视频工作台」同一条后端）：服务启停 + AI 文生视频（RunComfy）。'
+      + 't2v_status=模型目录与登录态；t2v_generate=提交一条文生视频（prompt 必填，完成后自动进工作台素材库，'
+      + '提交即返回任务卡，用 t2v_jobs 轮询进度）；t2v_jobs=任务列表。',
     parameters: {
       type: 'object',
       properties: {
-        action: { type: 'string', enum: ACTIONS, description: 'status=看状态，start=启动剪辑台，stop=停止，restart=重启。' },
+        action: {
+          type: 'string', enum: ACTIONS,
+          description: 'status=看状态，start=启动服务，stop=停止，restart=重启，'
+            + 't2v_status=AI生成状态（模型/登录），t2v_generate=提交AI文生视频，t2v_jobs=AI生成任务列表。',
+        },
+        prompt: { type: 'string', description: 't2v_generate：一句话画面描述（主体+动作+场景，音效可直接写 Audio: …）。' },
+        model: { type: 'string', description: 't2v_generate：模型 id（t2v_status 里列出的），默认 happyhorse-1-0。' },
+        duration: { type: 'number', description: 't2v_generate：时长秒数（按模型上限裁剪）。' },
+        aspect_ratio: { type: 'string', enum: ['16:9', '9:16', '1:1', '4:3', '21:9'], description: 't2v_generate：画幅，默认 9:16 竖屏。' },
+        resolution: { type: 'string', enum: ['720p', '1080p'], description: 't2v_generate：分辨率（仅部分模型支持）。' },
+        seed: { type: 'number', description: 't2v_generate：随机种子（复现构图用，可省）。' },
       },
       required: ['action'],
       additionalProperties: false,
@@ -382,7 +449,7 @@ export function apply(ctx, config = {}) {
       },
     },
     async execute(args) {
-      return run(String(args?.action ?? 'status'));
+      return run(String(args?.action ?? 'status'), args ?? {});
     },
   }), 'shortvideo: tool');
 

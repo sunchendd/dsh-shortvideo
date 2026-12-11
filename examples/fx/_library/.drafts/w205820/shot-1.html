@@ -1,0 +1,288 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<!-- fx-template land-split：横屏主侧栏。左：环形进度 + 巨数卷动；右：三行场景卡（图标画线 + 侧滑入场） -->
+<style>
+html,body{margin:0;padding:0;width:1920px;height:1080px;overflow:hidden;background:#F7F8FA;
+  -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+:root{--bg:#F7F8FA;--accent:#30A2FF;--accent-d:#0E86E0;--accent-l:#9CCBFF;--amber:#FDB515;
+  --ink:#15171C;--dim:#5A6472;--faint:#9AA3B2;--line:#E3E7EE;--glass:rgba(255,255,255,.72)}
+#stage{position:relative;width:1920px;height:1080px;overflow:hidden;transform-origin:50% 50%;
+  font-family:-apple-system,"PingFang SC","Noto Sans SC","Helvetica Neue",Arial,sans-serif;color:var(--ink)}
+#bg{position:absolute;inset:0;background:
+  
+  radial-gradient(1150px 740px at 88% -12%,rgba(48,162,255,.14),transparent 62%),
+  radial-gradient(980px 680px at -6% 112%,rgba(253,181,21,.12),transparent 58%),
+  linear-gradient(158deg,#FAFBFD 0%,#F4F6FA 46%,#EDF1F7 100%)}
+#grid{position:absolute;inset:0;background-image:
+  linear-gradient(to right,rgba(21,23,28,.032) 1px,transparent 1px),
+  linear-gradient(to bottom,rgba(21,23,28,.032) 1px,transparent 1px);
+  background-size:96px 96px;background-position:48px 48px}
+/* 可选底图（BACKGROUND 参数）：原图 30% 叠在浅底上 + 上下浅色渐变遮罩保字区对比 */
+#bgphoto{display:none;position:absolute;inset:0;background-size:cover;background-position:center;
+  opacity:.3;pointer-events:none}
+#bgveil{display:none;position:absolute;inset:0;pointer-events:none;background:
+  linear-gradient(180deg,rgba(247,248,250,.94) 0%,rgba(247,248,250,.42) 24%,
+                  rgba(247,248,250,.34) 55%,rgba(247,248,250,.88) 100%)}
+.glass{background:#FFFFFF;
+  border:1px solid var(--line);border-radius:20px;
+  box-shadow:0 1px 2px rgba(21,23,28,.04),0 18px 44px rgba(21,23,28,.08),
+             inset 0 1px 0 rgba(255,255,255,.9)}
+.tag{display:inline-flex;align-items:center;gap:10px;height:46px;padding:0 22px;border-radius:999px;
+  font-size:21px;font-weight:800;letter-spacing:.14em;color:var(--dim);
+  background:#FFFFFF;border:1px solid var(--line);white-space:nowrap}
+.tag.blue{background:var(--accent);border-color:var(--accent);color:#fff;
+  box-shadow:0 8px 20px rgba(48,162,255,.35)}
+.num{font-variant-numeric:tabular-nums}
+header{position:absolute;left:96px;right:320px;top:92px;display:flex;align-items:center;gap:24px;opacity:0}
+#meta{font-size:23px;font-weight:600;color:var(--dim);letter-spacing:.06em;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:1}
+#title{position:absolute;left:96px;top:182px;width:1500px;font-size:60px;line-height:1.32;
+  font-weight:800;letter-spacing:-.02em;text-wrap:balance}
+.tline{display:block;opacity:0;transform:translateY(24px)}
+.hl{position:relative;white-space:nowrap}
+.hl i{position:absolute;left:-2px;right:-2px;bottom:2px;height:12px;border-radius:6px;
+  background:linear-gradient(90deg,rgba(253,181,21,.9),rgba(253,181,21,.55));
+  transform:scaleX(0);transform-origin:left center;z-index:-1}
+/* 左卡：环形进度（top 346：给标题 2 行预算，标题更长时 JS 缩字号） */
+#left{position:absolute;left:96px;top:346px;width:884px;height:490px;box-sizing:border-box;
+  opacity:0;transform:translateY(30px) scale(.97)}
+#ring{position:absolute;left:50%;top:56px;transform:translateX(-50%)}
+#ring .track{fill:none;stroke:rgba(21,23,28,.07);stroke-width:16}
+#ring .prog{fill:none;stroke:url(#gacc);stroke-width:16;stroke-linecap:round}
+#ring .capdot{fill:#fff;stroke:var(--accent);stroke-width:5}
+#ringtxt{position:absolute;left:0;right:0;top:196px;text-align:center;display:flex;
+  align-items:baseline;justify-content:center;gap:6px;opacity:0;transform:translateY(14px)}
+#ringtxt b{font-size:104px;font-weight:800;letter-spacing:-.03em;line-height:1.18;
+  font-variant-numeric:tabular-nums;color:var(--ink)}
+#ringtxt em{font-style:normal;font-size:40px;font-weight:800;color:var(--dim);line-height:1.18}
+#plabel{position:absolute;left:0;right:0;top:330px;text-align:center;font-size:31px;font-weight:800;
+  letter-spacing:.06em;opacity:0;transform:translateY(12px);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 48px;box-sizing:border-box}
+#psub{position:absolute;left:0;right:0;top:386px;text-align:center;font-size:22px;font-weight:600;
+  color:var(--dim);letter-spacing:.05em;opacity:0;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 48px;box-sizing:border-box}
+#lnote{position:absolute;left:48px;right:48px;bottom:34px;display:flex;align-items:center;gap:14px;
+  font-size:21px;font-weight:600;color:var(--dim);opacity:0}
+#lnote b{width:10px;height:10px;border-radius:50%;background:var(--amber);
+  box-shadow:0 0 0 5px rgba(253,181,21,.16);flex:none}
+#lnote span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+/* 右列：场景卡 */
+#rows{position:absolute;left:1030px;top:346px;width:794px;display:flex;flex-direction:column;gap:22px}
+.srow{position:relative;height:148px;box-sizing:border-box;padding:0 34px;display:flex;
+  align-items:center;gap:26px;opacity:0;transform:translateX(26px)}
+.srow .ic{width:76px;height:76px;border-radius:22px;background:rgba(48,162,255,.10);
+  border:1px solid rgba(48,162,255,.22);flex:none;display:flex;align-items:center;justify-content:center}
+.srow .ic svg{width:40px;height:40px;fill:none;stroke:var(--accent);stroke-width:2.6;
+  stroke-linecap:round;stroke-linejoin:round}
+.srow .tx{flex:1}
+.srow .tt{font-size:31px;font-weight:800;letter-spacing:.02em;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.srow .dd{font-size:23px;font-weight:600;color:var(--dim);margin-top:8px;letter-spacing:.03em;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.srow .idx{position:absolute;right:30px;top:22px;font-size:18px;font-weight:800;color:var(--faint);
+  letter-spacing:.18em;font-variant-numeric:tabular-nums;opacity:.9}
+.srow .chev{position:absolute;right:30px;bottom:24px;width:26px;height:26px;opacity:0;
+  transform:translateX(-8px)}
+.srow .chev path{fill:none;stroke:var(--accent);stroke-width:4;stroke-linecap:round;stroke-linejoin:round}
+#particles{position:absolute;inset:0;pointer-events:none}
+.pd{position:absolute;left:0;top:0;border-radius:50%;will-change:transform,opacity}
+
+/* 合成器提升：动效元素不随帧重光栅化（4K 逐帧截屏的稳定性关键） */
+header,.tag,.tline,#left,#ringtxt,#plabel,#psub,#lnote,.srow,.chev{will-change:transform,opacity}
+#rval{will-change:transform,opacity}
+</style></head>
+<body>
+<div id="stage">
+  <div id="bg" data-audit-ignore></div><div id="bgphoto" data-audit-ignore></div><div id="bgveil" data-audit-ignore></div><div id="grid" data-audit-ignore></div>
+      <header>
+    <span class="tag blue" id="kick">反常识</span>
+    <span id="meta">史瓦西半径</span>
+  </header>
+  <div id="title"></div>
+  <div class="glass" id="left">
+    <svg id="ring" width="300" height="300" viewBox="0 0 300 300">
+      <defs>
+        <linearGradient id="gacc" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stop-color="#30A2FF"/><stop offset="1" stop-color="#9CCBFF"/>
+        </linearGradient>
+      </defs>
+      <circle class="track" cx="150" cy="150" r="118"/>
+      <circle class="prog" id="prog" cx="150" cy="150" r="118" transform="rotate(-90 150 150)"/>
+      <circle class="capdot" id="capdot" r="9" opacity="0"/>
+    </svg>
+    <div id="ringtxt"><b id="rval">0</b><em>毫米</em></div>
+    <div id="plabel">地球的史瓦西半径</div>
+    <div id="psub">比指甲盖还小</div>
+    <div id="lnote"><b></b><span>体积足够小 + 密度足够高 = 光也逃不掉</span></div>
+  </div>
+  <div id="rows"></div>
+  <div id="particles" data-audit-ignore></div>
+</div>
+<script>
+// 确定性动效：seek(t) 只依赖 t；禁 rAF / Date.now / CSS animation 自动播放。
+const TITLE = "压多小才会变黑洞？";
+const HL = "9毫米";
+const VALUE = 9;
+const DEC = 0;
+const ITEMS = [{"icon": "bolt", "title": "太阳", "desc": "压到约 3 公里"}, {"icon": "db", "title": "地球", "desc": "压到约 9 毫米"}, {"icon": "gear", "title": "你", "desc": "比原子还小"}];        // [[标题, 说明], ...]
+const DURATION = 4.0;
+
+// 可选底图：BACKGROUND = 项目根相对路径（或 file:/// 绝对路径），留空保持纯色底
+const BG = "深空黑 #05060a";
+if (BG) {
+  // 项目根 = 去掉 examples/fx/<slug>/<file> 后缀的 location；相对路径从根解析
+  const root = location.href.replace(/examples\/fx\/[^/]+\/[^/?#]+$/, "");
+  const bgurl = /^(file:|\/|https?:)/.test(BG) ? BG : new URL(BG, root).href;
+  const ph = document.getElementById("bgphoto");
+  ph.style.backgroundImage = 'url("' + bgurl + '")';
+  ph.style.display = "block";
+  document.getElementById("bgveil").style.display = "block";
+}
+
+const clamp01 = p => Math.min(1, Math.max(0, p));
+const eo3 = p => 1 - Math.pow(1 - p, 3);
+const eio = p => p < .5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
+const spring = p => { p = clamp01(p); return 1 + 2.2 * Math.pow(p - 1, 3) + 1.2 * Math.pow(p - 1, 2); };
+const fmt = (v, d) => v.toFixed(d).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+
+// 标题：整行淡入上浮（不裁切）+ 关键词划线
+const titleBox = document.getElementById("title");
+const lineEls = [];
+TITLE.split(/<br\s*\/?>/i).forEach(line => {
+  const inner = document.createElement("span"); inner.className = "tline";
+  let mark = null;
+  if (HL && line.indexOf(HL) >= 0) {
+    const at = line.indexOf(HL);
+    mark = document.createElement("span"); mark.className = "hl";
+    mark.appendChild(document.createTextNode(HL));
+    const bar = document.createElement("i"); mark.appendChild(bar);
+    inner.appendChild(document.createTextNode(line.slice(0, at)));
+    inner.appendChild(mark);
+    inner.appendChild(document.createTextNode(line.slice(at + HL.length)));
+  } else inner.appendChild(document.createTextNode(line));
+  titleBox.appendChild(inner);
+  lineEls.push({ line: inner, bar: mark ? mark.querySelector("i") : null });
+});
+// 文本预算：标题超过 2 行（>170px）自动缩到 40px，保证压在内容区(346px)之上
+if (titleBox.getBoundingClientRect().height > 170) titleBox.style.fontSize = "40px";
+
+// 右列场景卡：图标为内联 SVG（画线生长）
+const ICONS = [
+  '<rect x="7" y="3" width="26" height="34" rx="4"/><line x1="13" y1="12" x2="27" y2="12"/><line x1="13" y1="19" x2="27" y2="19"/><line x1="13" y1="26" x2="21" y2="26"/>',
+  '<path d="M6 10 a6 6 0 0 1 6 -6 h16 a6 6 0 0 1 6 6 v10 a6 6 0 0 1 -6 6 h-12 l-8 7 v-7 h-2 a6 6 0 0 1 -6 -6 z"/>',
+  '<path d="M20 4 L36 12 L20 20 L4 12 Z"/><path d="M4 20 L20 28 L36 20"/><path d="M4 28 L20 36 L36 28"/>'
+];
+const rowsBox = document.getElementById("rows");
+const rowEls = [];
+ITEMS.forEach((it, i) => {
+  const el = document.createElement("div"); el.className = "srow glass";
+  el.innerHTML =
+    '<div class="ic"><svg viewBox="0 0 40 40">' + ICONS[i % ICONS.length] + '</svg></div>' +
+    '<div class="tx"><div class="tt">' + it[0] + '</div><div class="dd">' + it[1] + '</div></div>' +
+    '<span class="idx">0' + (i + 1) + '</span>' +
+    '<svg class="chev" viewBox="0 0 26 26"><path d="M9 5 L18 13 L9 21"/></svg>';
+  rowsBox.appendChild(el);
+  const shapes = [...el.querySelectorAll(".ic svg *")];
+  let total = 0;
+  shapes.forEach(s => { try { total += s.getTotalLength(); } catch (e) {} });
+  shapes.forEach(s => { try { const L = s.getTotalLength();
+    s.style.strokeDasharray = L; s.style.strokeDashoffset = L; } catch (e) {} });
+  rowEls.push({ el, shapes, total: total || 100, chev: el.querySelector(".chev") });
+});
+// 粒子
+const pBox = document.getElementById("particles");
+const prand = (n => () => { n ^= n << 13; n ^= n >>> 17; n ^= n << 5; n >>>= 0; return n / 4294967296; })(5177);
+const parts = [];
+for (let i = 0; i < 14; i++) {
+  const d = document.createElement("div"); d.className = "pd";
+  const r = 3 + prand() * 4; d.style.width = r + "px"; d.style.height = r + "px";
+  d.style.background = prand() > .78 ? "rgba(253,181,21,.9)" : "rgba(48,162,255,.9)";
+  pBox.appendChild(d);
+  parts.push({ el: d, x0: prand() * 100, y0: prand() * 100, vy: .5 + prand() * .75,
+               ax: .6 + prand() * 1.1, w1: .3 + prand() * .4, p1: prand() * 6.28,
+               w2: .6 + prand() * .8, p2: prand() * 6.28 });
+}
+
+const stage = document.getElementById("stage");
+const headerEl = document.querySelector("header");
+const kick = document.getElementById("kick"), meta = document.getElementById("meta");
+const left = document.getElementById("left");
+const prog = document.getElementById("prog");
+const R = 118, C = 2 * Math.PI * R;
+prog.style.strokeDasharray = C;
+prog.style.strokeDashoffset = C;
+const capdot = document.getElementById("capdot");
+const rval = document.getElementById("rval"), ringtxt = document.getElementById("ringtxt");
+const plabel = document.getElementById("plabel"), psub = document.getElementById("psub");
+const lnote = document.getElementById("lnote");
+
+window.__fx = { duration: DURATION, seek(t) {
+  // 连续型写手统一 15Hz 量化：奇数帧零失效，降低 4K 软件合成压力（结果仍只依赖 t）
+  const tq = Math.floor(t * 15) / 15;
+  const bp = clamp01((t - DURATION * .85) / (DURATION * .15));
+  stage.style.transform = "scale(" + (1 + .012 * eio(bp)).toFixed(5) + ")";
+  const kp = spring(clamp01((t - .05) / .5));
+  kick.style.opacity = clamp01((t - .05) / .3).toFixed(3);
+  kick.style.transform = "scale(" + (.86 + .14 * kp).toFixed(4) + ")";
+  meta.style.opacity = (eo3(clamp01((t - .22) / .5)) * .95).toFixed(3);
+  headerEl.style.opacity = eo3(clamp01((t - .05) / .4)).toFixed(3);
+  lineEls.forEach((L, i) => {
+    const p = eo3(clamp01((t - .14 - i * .09) / .4));
+    L.line.style.opacity = p.toFixed(3);
+    L.line.style.transform = "translateY(" + (24 * (1 - p)).toFixed(2) + "px)";
+    if (L.bar) L.bar.style.transform = "scaleX(" + eo3(clamp01((t - .5 - i * .09) / .5)).toFixed(4) + ")";
+  });
+  // 左卡浮入
+  const cp = spring(clamp01((t - .35) / .7));
+  left.style.opacity = clamp01((t - .35) / .4).toFixed(3);
+  left.style.transform = "translateY(" + (30 * (1 - clamp01((t - .35) / .7))).toFixed(2) +
+    "px) scale(" + (.97 + .03 * cp).toFixed(4) + ")";
+  // 环形扫角 + 数字同步卷动（easeInOut，收尾带一点减速感）
+  const sweep = eio(clamp01((t - .85) / 1.5));
+  prog.style.strokeDashoffset = (C * (1 - sweep * VALUE / 100)).toFixed(2);
+  // 进度端点跟随圆周（角度从 -90° 起）
+  if (sweep > 0.01) {
+    const ang = -Math.PI / 2 + 2 * Math.PI * sweep * VALUE / 100;
+    capdot.setAttribute("cx", (150 + R * Math.cos(ang)).toFixed(2));
+    capdot.setAttribute("cy", (150 + R * Math.sin(ang)).toFixed(2));
+    capdot.style.opacity = "1";
+  } else capdot.style.opacity = "0";
+  rval.textContent = fmt(VALUE * sweep, DEC);
+  const tp = eo3(clamp01((t - 1.1) / .5));
+  ringtxt.style.opacity = tp.toFixed(3);
+  ringtxt.style.transform = "translateY(" + (14 * (1 - tp)).toFixed(2) + "px)";
+  plabel.style.opacity = eo3(clamp01((t - 1.9) / .5)).toFixed(3);
+  plabel.style.transform = "translateY(" + (12 * (1 - eo3(clamp01((t - 1.9) / .5)))).toFixed(2) + "px)";
+  psub.style.opacity = eo3(clamp01((t - 2.1) / .5)).toFixed(3);
+  lnote.style.opacity = eo3(clamp01((t - 2.4) / .6)).toFixed(3);
+  // 右列：侧滑入场 + 图标画线生长 + chevron 弹出（stagger 0.14s）
+  rowEls.forEach((r, i) => {
+    const p = eo3(clamp01((t - .6 - i * .14) / .6));
+    r.el.style.opacity = p.toFixed(3);
+    r.el.style.transform = "translateX(" + (26 * (1 - p)).toFixed(2) + "px)";
+    const dp = eo3(clamp01((t - .85 - i * .14) / .7));
+    let acc = 0;
+    r.shapes.forEach(s => {
+      try {
+        const L = s.getTotalLength();
+        const local = clamp01((dp * r.total - acc) / Math.max(L, 1));
+        s.style.strokeDashoffset = (L * (1 - local)).toFixed(2);
+        acc += L;
+      } catch (e) {}
+    });
+    const cv = spring(clamp01((t - 1.35 - i * .14) / .45));
+    r.chev.style.opacity = cv > .1 ? cv.toFixed(3) : "0";
+    r.chev.style.transform = "translateX(" + (-8 * (1 - cv)).toFixed(2) + "px)";
+  });
+  for (const p of parts) {
+    const y = ((p.y0 - tq * p.vy) % 100 + 100) % 100;
+    const x = p.x0 + Math.sin(tq * p.w1 + p.p1) * p.ax;
+    const px = Math.min(1908, Math.max(8, x / 100 * 1920));
+    let py = Math.min(1064, Math.max(8, y / 100 * 1080));
+    if (px > 1655 && py < 175) py = 175;   // 避让右上角 AI 配音角标区
+    p.el.style.transform = "translate3d(" + px.toFixed(1) + "px," + py.toFixed(1) + "px,0)";
+    p.el.style.opacity = (.09 + .15 * (0.5 + 0.5 * Math.sin(tq * p.w2 + p.p2))).toFixed(3);
+  }
+}};
+</script>
+</body></html>

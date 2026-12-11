@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>视频工作台</title>
+<script>
+  /* 主题引导：与全家共享偏好（localStorage sv_theme，缺省浅色）。 */
+  try { document.documentElement.dataset.theme = localStorage.getItem("sv_theme") || "light"; }
+  catch (e) { document.documentElement.dataset.theme = "light"; }
+</script>
+<link rel="stylesheet" href="/app/app.css">
+<link rel="stylesheet" href="/app/studio.css">
+</head>
+<body>
+<div id="studio">
+
+  <header class="shead">
+    <div class="brand">
+      <span class="mark">S</span>
+      <div class="bt"><b>视频工作台</b><i>AI VIDEO STUDIO</i></div>
+    </div>
+    <div class="grow"></div>
+    <span id="jobChip" class="jobchip" hidden><i class="spin"></i><b id="jobChipN">0</b>&nbsp;条生成中</span>
+    <button id="btnBoard" class="hbtn" title="agent 制作进度（五道工序 / 成片验收）">看板</button>
+    <button id="btnTheme" class="hbtn" title="浅色 / 深色切换">🌙</button>
+    <button id="btnUpload" class="hbtn primary" title="把本机视频导入素材墙">上传素材</button>
+    <input type="file" id="fileInput" multiple accept="video/*" hidden>
+  </header>
+
+  <main class="sbody">
+    <section class="composer">
+      <div class="modes" id="genModes">
+        <button type="button" class="on" data-m="free" title="LLM 写分镜 + 本地逐帧渲染 + 免费配音字幕，零付费">🧭 免费出片</button>
+        <button type="button" data-m="ai" title="RunComfy 云端文生视频（需 runcomfy 登录，按量计费）">✨ AI 视频</button>
+      </div>
+      <h1>一句话，生成一条视频</h1>
+      <p class="sub" id="genSub">画面主体 + 动作 + 场景；要音效直接写 <b>Audio: …</b>。成片自动出现在下方素材墙。</p>
+      <div class="cbox">
+        <textarea id="aiPrompt" rows="2" spellcheck="false"
+          placeholder="黄昏的海滩上一只红风筝翻滚，孩子们追着笑跑，远处浪花。Audio: wind, gulls, distant laughter"></textarea>
+        <div class="crow">
+          <div class="params">
+            <select id="aiOrient" title="当前模板库为横屏 16:9；竖屏适配在排期"><option value="landscape">横屏 16:9</option></select>
+            <select id="aiModel" title="模型"></select>
+            <select id="aiDur" title="时长"></select>
+            <select id="aiAspect" title="画幅">
+              <option>9:16</option><option>16:9</option><option>1:1</option><option>4:3</option><option>21:9</option>
+            </select>
+            <select id="aiRes" title="分辨率"><option>1080p</option><option>720p</option></select>
+            <input id="aiSeed" title="随机种子（复现构图，可空）" placeholder="种子" autocomplete="off">
+          </div>
+          <button id="aiGo" class="go" title="提交生成（⏎）">生成<i>⏎</i></button>
+        </div>
+      </div>
+      <div id="aiWarn" class="warn" hidden></div>
+    </section>
+
+    <section class="wallhead">
+      <h2>素材<span id="wallCount" class="cnt"></span></h2>
+      <input id="wallSearch" placeholder="搜索素材名…" spellcheck="false" autocomplete="off">
+    </section>
+
+    <section id="wall" class="wall"></section>
+    <div id="wallEmpty" class="sempty" hidden>
+      <div class="ei">🎬</div>
+      还没有素材——在上面写一句话点「生成」，或把视频文件拖进本页。
+    </div>
+    <div class="foot">制作管线（分镜 / 配音 / 字幕 / 剪辑 / 导出）由 agent 走 <code>sv</code> 命令与本页 API 完成；完整工作台在 <code>/app/media.html</code>。</div>
+  </main>
+</div>
+
+<!-- 大图预览 -->
+<div id="lightbox" class="lb" hidden>
+  <div class="lbcard">
+    <video id="lbVideo" controls preload="metadata"></video>
+    <div class="lbinfo">
+      <div class="lbname" id="lbName"></div>
+      <div class="lbmeta" id="lbMeta"></div>
+    </div>
+    <div class="lbacts">
+      <a id="lbDl" class="abtn" download>下载</a>
+      <button id="lbReveal" class="abtn">Finder 显示</button>
+      <button id="lbCopy" class="abtn">复制路径</button>
+      <div class="grow"></div>
+      <button id="lbDel" class="abtn danger">删除</button>
+      <button id="lbClose" class="abtn">关闭</button>
+    </div>
+  </div>
+</div>
+
+<!-- agent 看板 -->
+<div id="boardbox" class="lb" hidden>
+  <div class="lbcard wide">
+    <div class="lbhead"><b>agent 看板 · 五道工序</b><button id="boardClose" class="abtn">关闭</button></div>
+    <iframe id="boardFrame" title="看板"></iframe>
+  </div>
+</div>
+
+<div id="dropzone" class="dz" hidden><div class="dzi">松手，导入视频</div></div>
+<div id="toasts"></div>
+<script src="/app/studio.js"></script>
+</body>
+</html>

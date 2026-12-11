@@ -60,10 +60,21 @@ bash tests/fixtures/make-fixtures.sh   # 测试夹具（缺件自动补）
 dsh plugin --profile desktop add link:$(pwd)/dsh-plugin
 ```
 
-> 侧边栏只有**一个入口**：**视频工作台**（`/videowork`）＝ 前期 · 素材中心
-> （实拍素材上传 / 素材池 / 剪辑 / ffmpeg 导出），页内三个标签「生成素材 / 素材库 / 剪辑」。
-> 帧级剪辑台（`/shortvideo/app/`）仍在同一条后端上，但侧边栏没有独立入口、
-> 工作台页面里也没有跳过去的链接——要直达只能手输 URL。
+> 侧边栏只有**一个入口**：**视频工作台**（`/videowork`）。2026-11-30 改版后
+> 默认是**极简工作室**（`/` → studio.html）——定位"agent 生产、人看片验收"。
+> 生成有两条路，界面上一个切换：
+> - **🧭 免费出片（默认）**：一句话 → LLM 写分镜（智谱 coding plan / 任意 OpenAI
+>   兼容端点，配 `media/llm.json` 或 `LLM_*` 环境变量）→ 本地逐帧渲染 + 免费配音
+>   字幕 → 自动进素材墙。零付费文生视频 API。
+> - **✨ AI 视频**：RunComfy 云端文生视频（`runcomfy` CLI，需登录，按量计费）。
+> 素材墙：AI 生成 / 实拍统一倒序，悬停试播、点开验收、下载/删除、拖拽上传；
+> 右上「看板」弹层看 agent 五道工序。浅色默认，可切深色。
+> 完整工作台（三步向导 / 帧级时间线 / 文件夹管理）没有删：全部退到手输
+> `/app/media.html`，代码与 API 原样保留，制作走 agent 的 `sv` 命令与同一条后端。
+> agent 直通：`shortvideo` 工具 `t2v_generate` / `t2v_jobs`（RunComfy），
+> 或 `POST /api/wizard/auto`（免费出片）+ `GET /api/job?id=` 轮询。
+> 只读看板（`/boardview`，2026-11-30 从独立插件 @local/dsh-board 并入），
+> 原看板插件不再需要注册。
 
 它是个同源反代：Harness 把 `/shortvideo/*` 转给本机的编辑器进程，所以走隧道、走反向代理、
 换 HTTPS 都跟着 Harness 走。面板里就是工作台本身，没有"打开新窗口"之类的出口，

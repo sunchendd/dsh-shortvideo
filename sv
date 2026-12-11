@@ -7,6 +7,9 @@
 #   sv new "标题"       新建一条（五句话可留空，进剪辑台再写）
 #   sv export <slug>   导出成片
 #   sv qa <slug>       跑质检
+#   sv status [slug]   五道工序状态（script/render/assets/qa/deliver）
+#   sv run <slug>      缺哪步跑哪步，跑到 deliver（写 agent.log）
+#   sv report <slug>   人话门禁报告（写 report.md）
 #   sv check           跑全仓门禁（verify.sh）
 #
 # 设计原则：这个脚本只做"入口"，所有逻辑都在 python 里，
@@ -129,6 +132,126 @@ PY
     ;;
   check)
     ( cd "$ROOT" && ./verify.sh --no-slow )
+    ;;
+  status)
+    # 五道工序状态：script/render/assets/qa/deliver。slug 省略 = 全部项目一行一条。
+    "${PY}" - "$ROOT" "${1:-}" <<'PY'
+import importlib, json, os, sys
+root = sys.argv[1]
+sys.path.insert(0, os.path.join(root, "ui"))
+os.environ.setdefault("SV_ROOT", root)
+import preview as P  # noqa: E402  （复用服务端同一套工序推导，不另写规则）
+if sys.argv[2]:
+    st, _ = P._stage_status(sys.argv[2])
+    print(json.dumps({"slug": sys.argv[2], "stages": st}, ensure_ascii=False))
+    raise SystemExit(0)
+slugs = P._slug_list()
+print(f"{len(slugs)} 条项目（●=成片 已有）")
+for slug in slugs:
+    st, detail = P._stage_status(slug)
+# 标记文件存在 ≠ 完成：qa/deliver 失败也会留 .qa.json/.deliver.json，
+# 里面 ok:false —— 这种要重跑（sv run 的承诺是"跑到为止"，不是"跳过失败"）
+for k in ("qa", "deliver"):
+    if st.get(k) and isinstance(detail.get(k), dict) and detail[k].get("ok") is False:
+        st[k] = False
+    marks = " ".join(("✓" if st[k] else "·") for k in ("script", "render", "assets", "qa", "deliver"))
+    done = sum(st.values())
+    print(f"  {'●' if st['render'] else '○'} {slug:<30} [{marks}]  {done}/5")
+PY
+    ;;
+  run)
+    # 把一条片子跑到指定工序（默认 deliver）：缺哪步跑哪步，幂等可重入。
+    # 每步日志同步追加到 examples/out/<slug>/agent.log —— 看板/人都可 tail。
+    slug="${1:?用法: sv run <slug> [到哪步] }"
+    upto="${2:-deliver}"
+    order="script render assets qa deliver"
+    case "$upto" in script|render|assets|qa|deliver) ;; *) echo "[x] 工序名不对：$order"; exit 2 ;; esac
+    "${PY}" - "$ROOT" "$slug" "$upto" <<'PY'
+import importlib, json, os, subprocess, sys
+root, slug, upto = sys.argv[1], sys.argv[2], sys.argv[3]
+sys.path.insert(0, os.path.join(root, "ui"))
+os.environ.setdefault("SV_ROOT", root)
+import preview as P  # noqa: E402
+order = ["script", "render", "assets", "qa", "deliver"][: "script render assets qa deliver".split().index(upto) + 1]
+st, detail = P._stage_status(slug)
+# 标记文件存在 ≠ 完成：qa/deliver 失败也会留 .qa.json/.deliver.json，
+# 里面 ok:false —— 这种要重跑（sv run 的承诺是"跑到为止"，不是"跳过失败"）
+for k in ("qa", "deliver"):
+    if st.get(k) and isinstance(detail.get(k), dict) and detail[k].get("ok") is False:
+        st[k] = False
+log_path = os.path.join(P.OUT, slug, "agent.log")
+os.makedirs(os.path.dirname(log_path), exist_ok=True)
+def log(msg):
+    line = msg if msg.endswith("\n") else msg + "\n"
+    sys.stdout.write(line); sys.stdout.flush()
+    with open(log_path, "a", encoding="utf-8") as f:
+        f.write(line)
+log(f"===== sv run {slug} → {upto} · {__import__('datetime').datetime.now():%m-%d %H:%M:%S} =====")
+if not any(st.values()) and not os.path.exists(os.path.join(P.EX, f"{slug}.content.json")):
+    raise SystemExit(f"[x] 没有 {slug} 的 content.json。先 sv new / 让 agent 写脚本（script 工序需要 brief.json 或现成 content.json）")
+rc = 0
+for stage in order:
+    if st.get(stage):
+        log(f"[skip] {stage} 已完成")
+        continue
+    log(f"[run ] {stage} …")
+    ok, tail = P._run_stage(slug, stage)
+    log(tail.strip() + "\n" if tail.strip() else "")
+    if ok:
+        log(f"[ ok ] {stage}")
+    else:
+        log(f"[FAIL] {stage} —— 修复提示：qa/lint 类失败先 sv report 看人话原因；"
+            "TTS 抖动重跑一次即好；配音降级必须 make.py --clean 重跑")
+        rc = 1
+        break
+raise SystemExit(rc)
+PY
+    ;;
+  report)
+    # 人话门禁报告：score / qa / hookaudit / publishcheck 逐项 ✓✗ + 原因，
+    # 同时写 examples/out/<slug>/report.md（看板可直接展示）。
+    slug="${1:?用法: sv report <slug>}"
+    "${PY}" - "$ROOT" "$slug" <<'PY'
+import json, os, subprocess, sys
+root, slug = sys.argv[1], sys.argv[2]
+PYEXE = sys.executable
+ex = os.path.join(root, "examples")
+content = os.path.join(ex, f"{slug}.content.json")
+mp4 = os.path.join(ex, "out", slug, f"{slug}.mp4")
+if not os.path.exists(content):
+    raise SystemExit(f"[x] 缺 {content}")
+tools = os.path.join(root, "skills", "shortvideo", "tools")
+rows = []
+def run(name, cmd):
+    r = subprocess.run(cmd, cwd=root, capture_output=True, text=True)
+    out = (r.stdout or "") + (r.stderr or "")
+    ok = r.returncode == 0
+    rows.append((name, ok, out))
+    return ok
+run("score 爆款分", [PYEXE, os.path.join(tools, "score.py"), "--content", content,
+                    "--video", mp4] + (["--video", mp4] if os.path.exists(mp4) else []))
+run("发布可行性", [PYEXE, os.path.join(tools, "publishcheck.py"), "--content", content])
+run("前3秒留人", [PYEXE, os.path.join(tools, "hookaudit.py"), "--video", mp4] if os.path.exists(mp4)
+    else ["true"])
+run("画面体检", [PYEXE, os.path.join(tools, "qa.py"), "--video", mp4, "--fps", "4"] if os.path.exists(mp4)
+    else ["true"])
+lines = [f"# 门禁报告 · {slug}", ""]
+allok = True
+for name, ok, out in rows:
+    mark = "✅" if ok else "❌"
+    lines.append(f"## {mark} {name}")
+    tail = "\n".join(out.strip().splitlines()[-14:])
+    lines += ["```", tail or "（无输出）", "```", ""]
+    allok = allok and ok
+lines.insert(1, f"**总判定：{'GO 可发布' if allok else 'NO-GO 有红项（看上面原因）'}**")
+md = "\n".join(lines)
+out_path = os.path.join(ex, "out", slug, "report.md")
+os.makedirs(os.path.dirname(out_path), exist_ok=True)
+open(out_path, "w", encoding="utf-8").write(md)
+print(md)
+print(f"\n[ok] 报告已写 {out_path}")
+raise SystemExit(0 if allok else 1)
+PY
     ;;
   *)
     sed -n '2,13p' "$0"

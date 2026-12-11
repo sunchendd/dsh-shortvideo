@@ -22,7 +22,9 @@
  *        [--t0 0] [--t1 <duration>] [--prefix f_] [--jpeg] [--quality 92]
  *        [--single 2.5]        # 只出一帧（编辑器预览用，文件名带时间戳）
  *
- * stdout 最后一行永远是 JSON：{frames, duration, dir, ms}，失败则以非零退出。
+ * stdout 最后一行永远是 JSON：{frames, duration, dir, ms, audit}，失败则以非零退出。
+ * audit = DOM 碰撞审计结果（SV_FX_AUDIT=0 关闭）：{checked:[t...], violations:[...]}；
+ * violations 非空时不截帧，由上游（htmlfx.py）转成人话报错并 fail build。
  * 零 npm 依赖：WebSocket / fetch 都是 Node 22 内置。
  */
 "use strict";
@@ -170,6 +172,203 @@ const SEEK_SHIM = `(function () {
   return "shim";
 })()`;
 
+// ---------------------------------------------------------------- DOM 碰撞审计
+//
+// 与截帧共用同一 seek 契约：拨到关键时间点后**同步**遍历 DOM（不等 rAF、不依赖
+// 时机），抓三类审核肉眼看到过的问题：
+//   text-overlap  不同父元素的文本盒相交 >4px²（父子包含关系豁免——行内强调
+//                 <b>/<span> 与宿主文本天然共处一行）
+//   off-canvas    会"画东西"的元素（背景/边框/阴影/图片/文本）越出画布
+//   text-clip     文本被 overflow!=visible 的祖先裁掉边角
+//   cjk-squeeze   CJK 文本被挤成"一字一行"（盒高/行宽>3 且行宽<1.5 字号）
+// 装饰性出血层（极光/暗角/满幅网格）是刻意设计：在元素上加 data-audit-ignore
+// 豁免（属性写在自身或任何祖先上都生效），逼"出血"显式声明。
+// 开关：SV_FX_AUDIT=0 关闭（默认开）。
+
+const AUDIT_FN = String(function auditFx(t) {
+  const W = window.innerWidth, H = window.innerHeight;
+  const TOL = 2, MIN_OVERLAP_PX2 = 4, MAX_VIOLATIONS = 40;
+  const violations = [];
+  const push = (type, selector, text, detail) => {
+    if (violations.length < MAX_VIOLATIONS)
+      violations.push({ type, selector, text: (text || "").slice(0, 24), detail });
+  };
+  const clipText = (s) => (s || "").replace(/\s+/g, " ").trim().slice(0, 24);
+  const CJK = /[\u3400-\u9fff\uf900-\ufaff\u3005\u3007]/;
+
+  function ignored(el) {
+    for (let n = el; n && n.nodeType === 1; n = n.parentElement)
+      if (n.hasAttribute && n.hasAttribute("data-audit-ignore")) return true;
+    return false;
+  }
+  // 有效可见性沿祖先链检查：display:none / visibility:hidden / opacity:0 都算不可见
+  function visible(el) {
+    for (let n = el; n && n.nodeType === 1; n = n.parentElement) {
+      const cs = getComputedStyle(n);
+      if (cs.display === "none" || cs.visibility === "hidden" || parseFloat(cs.opacity) === 0)
+        return false;
+    }
+    return true;
+  }
+  function sel(el) {
+    const parts = [];
+    for (let n = el; n && n.nodeType === 1 && parts.length < 4; n = n.parentElement) {
+      let s = n.tagName.toLowerCase();
+      if (n.id) { s += "#" + n.id; parts.unshift(s); break; }
+      if (n.className && typeof n.className === "string" && n.className.trim())
+        s += "." + n.className.trim().split(/\s+/).slice(0, 2).join(".");
+      parts.unshift(s);
+    }
+    return parts.join(">");
+  }
+  // 元素是否"画东西"（纯定位容器不算，避免满屏空 div 噪声）
+  function drawn(el) {
+    const tag = el.tagName;
+    if (tag === "IMG" || tag === "VIDEO" || tag === "CANVAS" || tag === "SVG") return true;
+    const cs = getComputedStyle(el);
+    if (cs.backgroundImage !== "none") return true;
+    const m = (cs.backgroundColor || "").match(/rgba?\(([^)]+)\)/);
+    if (m) {
+      const parts = m[1].split(",");
+      if (parts.length < 4 || parseFloat(parts[3]) > 0.02) return true;
+    }
+    if (parseFloat(cs.borderTopWidth) > 0 && cs.borderTopStyle !== "none") return true;
+    if (cs.boxShadow && cs.boxShadow !== "none") return true;
+    return false;
+  }
+  // 最近的会裁剪的祖先（overflow != visible）；没有返回 null
+  function clipAncestor(el) {
+    for (let n = el.parentElement; n && n.nodeType === 1; n = n.parentElement) {
+      const cs = getComputedStyle(n);
+      if (cs.overflow !== "visible" || cs.overflowX !== "visible" || cs.overflowY !== "visible")
+        return n;
+    }
+    return null;
+  }
+
+  // ---- 收集可见文本节点（range 逐行盒，比父元素盒准——多行文本只占自己的行）
+  // 行盒做一次"元素盒垂直收缩"：Range 行盒带字体度量级的 leading/descent
+  //（实测 158px 大数字行盒 221px），字墨并不落在那圈空隙里——不收缩会把
+  // 「大数字 + 下方标签」的基线排版误报成重叠。真溢出（nowrap 撑出容器）会
+  // 同时把元素盒推出界，收缩后依然命中。
+  const nodes = [];
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  let tn;
+  while ((tn = walker.nextNode())) {
+    const raw = tn.nodeValue || "";
+    if (!raw.trim()) continue;
+    const el = tn.parentElement;
+    if (!el || ignored(el) || !visible(el)) continue;
+    const eb = el.getBoundingClientRect();
+    const range = document.createRange();
+    range.selectNodeContents(tn);
+    const rects = [];
+    for (const r of range.getClientRects()) {
+      if (r.width <= 1 || r.height <= 1) continue;
+      const top = Math.max(r.top, eb.top), bottom = Math.min(r.bottom, eb.bottom);
+      if (bottom - top > 1)
+        rects.push({ left: r.left, right: r.right, top, bottom,
+                     width: r.right - r.left, height: bottom - top });
+    }
+    if (!rects.length) continue;
+    nodes.push({ el, sel: sel(el), text: clipText(raw), rects,
+                 fs: parseFloat(getComputedStyle(el).fontSize) || 16 });
+  }
+
+  // ---- a) 文本两两相交
+  // 纵向留 fs 比例的余量：相邻行/基线排版里 em 盒会"亲吻"（实测标题两行在
+  // 静止态盒叠 3px 而字墨之间还有 ~6px 空隙），按 8% 字号豁免这类亚像素级
+  // 接触；真叠印（如药丸盖住数字 29px/32px 字）远超这个量级。
+  for (let i = 0; i < nodes.length; i++) {
+    for (let j = i + 1; j < nodes.length; j++) {
+      const a = nodes[i], b = nodes[j];
+      if (a.el === b.el) continue;
+      if (a.el.contains(b.el) || b.el.contains(a.el)) continue;
+      const oyNeed = Math.max(1, 0.08 * Math.min(a.fs, b.fs));
+      let best = null;
+      for (const ra of a.rects) for (const rb of b.rects) {
+        const ox = Math.min(ra.right, rb.right) - Math.max(ra.left, rb.left);
+        const oy = Math.min(ra.bottom, rb.bottom) - Math.max(ra.top, rb.top);
+        if (ox > 1 && oy > oyNeed && ox * oy > MIN_OVERLAP_PX2 && (!best || ox * oy > best.a))
+          best = { a: ox * oy, ox, oy };
+      }
+      if (best)
+        push("text-overlap", a.sel + " × " + b.sel, a.text + " × " + b.text,
+             "重叠 " + Math.round(best.ox) + "×" + Math.round(best.oy) + "px");
+    }
+  }
+
+  // ---- b) 文本裁切（越出画布 / 被裁剪祖先切边）
+  for (const n of nodes) {
+    for (const r of n.rects) {
+      if (r.left < -TOL || r.top < -TOL || r.right > W + TOL || r.bottom > H + TOL) {
+        push("text-clip", n.sel, n.text,
+             "文本越出画布 (" + Math.round(r.left) + "," + Math.round(r.top) + ")-(" +
+             Math.round(r.right) + "," + Math.round(r.bottom) + ")");
+        break;
+      }
+    }
+    const ca = clipAncestor(n.el);
+    if (ca) {
+      // 裁剪祖先边上的 fs 比例余量：mask 常给 4px padding，em 盒静止态会探出
+      // 6~9px（字墨实际只被削 0~2px，不可见）。>12% 字号的探出才值得报——
+      // 真裁切（文字半截在容器外）与"扫入式揭示动画"（探出几十 px）都会命中；
+      // 后者是模板的刻意动效，用 data-audit-ignore 在 mask 上显式豁免。
+      const slack = Math.max(TOL, 0.12 * n.fs);
+      const cr = ca.getBoundingClientRect();
+      for (const r of n.rects) {
+        if (r.left < cr.left - slack || r.top < cr.top - slack ||
+            r.right > cr.right + slack || r.bottom > cr.bottom + slack) {
+          push("text-clip", n.sel, n.text,
+               "被 " + sel(ca) + " 裁掉（文本盒越出容器 " +
+               Math.round(Math.max(cr.left - r.left, r.right - cr.right, 0)) + "px 横向 / " +
+               Math.round(Math.max(cr.top - r.top, r.bottom - cr.bottom, 0)) + "px 纵向）");
+          break;
+        }
+      }
+    }
+  }
+
+  // ---- b') 视觉元素越出画布（装饰出血要显式 data-audit-ignore）
+  const all = document.querySelectorAll("*");
+  for (const el of all) {
+    if (ignored(el) || !visible(el) || !drawn(el)) continue;
+    const r = el.getBoundingClientRect();
+    if (r.width < 1 || r.height < 1) continue;
+    const out = {
+      l: Math.max(0, -r.left), t: Math.max(0, -r.top),
+      r: Math.max(0, r.right - W), b: Math.max(0, r.bottom - H),
+    };
+    if (out.l > TOL || out.t > TOL || out.r > TOL || out.b > TOL) {
+      const parts = [];
+      for (const [k, v] of Object.entries(out))
+        if (v > TOL) parts.push(k + "=" + Math.round(v) + "px");
+      push("off-canvas", sel(el), clipText(el.textContent),
+           "越出画布 " + parts.join(" "));
+    }
+  }
+
+  // ---- c) CJK 竖排挤压（一字一行的窄柱）
+  for (const n of nodes) {
+    if (!CJK.test(n.text)) continue;
+    const wMax = Math.max(...n.rects.map(r => r.width));
+    const h = n.rects.reduce((s, r) => s + r.height, 0);
+    if (h / Math.max(1, wMax) > 3 && wMax < 1.5 * n.fs)
+      push("cjk-squeeze", n.sel, n.text,
+           "盒高/行宽=" + (h / Math.max(1, wMax)).toFixed(1) +
+           " 行宽=" + Math.round(wMax) + "px < 1.5×字号" + Math.round(n.fs) + "px");
+  }
+  return { violations };
+});
+
+// 审计时间点：开场元素出场后(0.3s)、标题显形(1.0s)、中点、收尾前(duration-0.3s)
+function auditPoints(duration) {
+  const pts = [0.3, 1.0, duration / 2, duration - 0.3]
+    .map(v => Math.min(duration, Math.max(0, v)))
+    .map(v => Math.round(v * 1000) / 1000);
+  return [...new Set(pts)].sort((a, b) => a - b);
+}
+
 // ---------------------------------------------------------------- 主流程
 
 async function main() {
@@ -242,6 +441,8 @@ async function main() {
     };
 
     let frames = 0;
+    const audit = { checked: [], violations: [] };
+    const auditOn = process.env.SV_FX_AUDIT !== "0";
     if (opt.single !== null) {
       await seek(t0s);
       const buf = await shot();
@@ -249,6 +450,33 @@ async function main() {
       fs.writeFileSync(path.join(opt.out, name), buf);
       frames = 1;
     } else {
+      // ---- DOM 碰撞审计（截帧前先跑：坏页面直接停，不浪费整段截帧时间）。
+      // 与 seek 同一次 evaluate 里同步执行：样式改完 → getBoundingClientRect
+      // 强制同步 reflow，结果只由 t 决定，确定性可复现。
+      if (auditOn) {
+        for (const p of auditPoints(duration)) {
+          const r = await cdp.send("Runtime.evaluate", {
+            expression: `window.__fx.seek(${p}); JSON.stringify((${AUDIT_FN})(${p}))`,
+            returnByValue: true,
+          }, sessionId);
+          audit.checked.push(p);
+          try {
+            const res = JSON.parse(r.result.value || "{}");
+            for (const v of (res.violations || [])) audit.violations.push(Object.assign({ t: p }, v));
+          } catch (e) {
+            audit.violations.push({ t: p, type: "audit-error", selector: "-",
+                                    text: "", detail: String(e && e.message || e) });
+          }
+        }
+      }
+      if (audit.violations.length) {
+        // 审计不通过：不出帧，把 violations 交给上游（htmlfx.py）转成人话报错
+        process.stdout.write(JSON.stringify({ frames: 0, duration, dir: opt.out,
+                                               mode: info.mode, audit,
+                                               ms: Date.now() - t0 }) + "\n",
+                             () => process.exit(0));
+        return;
+      }
       const step = 1 / opt.fps;
       const n = Math.max(1, Math.round((t1s - t0s) / step));
       for (let i = 0; i <= n; i++) {
@@ -263,7 +491,7 @@ async function main() {
     cdp.close();
     // 活干完即退出（等 stdout 刷完再退，别让残留句柄把进程吊 60 秒）
     process.stdout.write(JSON.stringify({ frames, duration, dir: opt.out,
-                                          mode: info.mode, ms: Date.now() - t0 }) + "\n",
+                                          mode: info.mode, audit, ms: Date.now() - t0 }) + "\n",
                          () => process.exit(0));
   } catch (e) {
     lastError = e;

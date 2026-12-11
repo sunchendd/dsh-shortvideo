@@ -92,7 +92,15 @@ def _stats(img, scale=3):
     body0, body1 = int(140 / scale), int(1550 / scale)
     band0, band1 = int(CAPTION_BAND[0] / scale), int(CAPTION_BAND[1] / scale)
     ink = above((0, 0, w, h))
-    edge = (above((0, 0, w, safe_y)) + above((0, h - safe_y, w, h))
+    # 底带排除 y∈[1856,1888]：make.py 每帧叠加的分段进度条是合法 chrome（scenes.py y=1868），
+    # 不剔除会把 0.39% 的常驻底噪算进"内容越界"（qa 报告①实测）。
+    pb0, pb1 = int(1856 / scale), int(1888 / scale)
+    bottom = 0
+    if pb0 > h - safe_y:
+        bottom += above((0, h - safe_y, w, pb0))
+    if pb1 < h:
+        bottom += above((0, pb1, w, h))
+    edge = (above((0, 0, w, safe_y)) + bottom
             + above((0, 0, safe_x, h)) + above((w - safe_x, 0, w, h)))
     cap_ink = above((0, band0, w, band1))
     body = above((0, body0, w, body1))
@@ -166,9 +174,22 @@ def check_video(path, fps=2.0, keep_frames=False):
     lumas = sorted(r["luma"] for r in rows)
     p50 = lumas[len(lumas) // 2] if lumas else 0.0
     luma_thr = max(6.0, p50 * LUMA_REL)
+    # run-length >= 2 才算死黑：fade 转场中点是单帧正常凹陷（fps=2 抽样下连续
+    # 采样点 <2 即最长 0.5s），与字幕规则的 run-length 口径对齐（qa 报告②）。
     darks = [r for r in rows if r["luma"] < luma_thr]
-    if darks:
-        flags.append(f"死黑帧：{len(darks)} 帧平均亮度 <{luma_thr:.1f}（全片中位 {p50:.1f}）")
+    run = best = 0
+    best_at = 0.0
+    for r in rows:
+        if r["luma"] < luma_thr:
+            run += 1
+            if run > best:
+                best, best_at = run, r["t"] - (run - 1) / fps
+        else:
+            run = 0
+    if darks and best >= 2:
+        worst = min(r["luma"] for r in darks)
+        flags.append(f"死黑帧：连续 {best / fps:.1f}s 平均亮度 <{luma_thr:.1f}"
+                     f"（全片中位 {p50:.1f}，从 {best_at:.1f}s 起，谷底 {worst:.1f}）")
     # 字幕：分句之间本来就会空一下（0.2~0.4s 的淡出），只报"连续空太久"的
     run, best, best_at = 0, 0, 0.0
     for r in rows:

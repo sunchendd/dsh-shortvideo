@@ -120,6 +120,64 @@ def list_templates():
     return json.load(open(meta_path, encoding="utf-8")).get("templates") or []
 
 
+def _coerce_param(v, default):
+    """按模板默认值的类型收敛参数值（默认值类型是唯一权威——
+    LLM 的值可能是任何形状：list 落进字符串槽、带单位的字符串落进数字槽）。
+
+    数值默认剥单位："100%"→100、"5.2×"→5.2；解析不出数字回退默认值——
+    宁可要模板样例，也绝不把裸 "%" 塞进 JS 表达式（2026-12-01 白屏事故：
+    FRAC1="100%" → 模板替换后 (w1 * 100%) SyntaxError，整页脚本不执行，
+    成片全是白屏）。字符串默认收到 list → 顿号拼接（HL=['16小时','烧脂肪'] →
+    "16小时、烧脂肪"）；直引号/反斜杠/控制字符一律清掉——它们会把替换进去的
+    JS 字符串字面量顶破（同一事故的第二处）。"""
+    if isinstance(default, bool):
+        if isinstance(v, str):
+            return v.strip().lower() in ("true", "1", "yes", "是", "开")
+        return bool(v)
+    if isinstance(default, (int, float)) and not isinstance(default, bool):
+        if isinstance(v, (int, float)) and not isinstance(v, bool):
+            return v
+        if isinstance(v, str):
+            m = re.search(r"-?\d+(?:\.\d+)?", str(v).replace(",", ""))
+            if m:
+                num = float(m.group())
+                if isinstance(default, int) and num == int(num):
+                    return int(num)
+                return num
+        return default
+    if isinstance(default, str):
+        if isinstance(v, (list, tuple)):
+            return "、".join(str(_coerce_param(x, "")) for x in v)
+        s = str(v).strip()
+        if s[:1] == "[":   # 字符串槽收到 JSON 数组串：按意图拆开
+            try:
+                arr = json.loads(s)
+                if isinstance(arr, list):
+                    s = "、".join(str(x) for x in arr)
+            except Exception:  # noqa: BLE001  不是 JSON 就当普通文案
+                pass
+        s = s.replace('"', "").replace("\\", "")
+        s = re.sub(r"[\r\n\t]+", " ", s)
+        return s
+    if isinstance(default, list):
+        if isinstance(v, str):
+            try:
+                parsed = json.loads(v)
+                return parsed if isinstance(parsed, list) else [v.replace('"', "")]
+            except Exception:  # noqa: BLE001
+                return [v]
+        return v
+    if isinstance(default, dict):
+        if isinstance(v, str):
+            try:
+                parsed = json.loads(v)
+                return parsed if isinstance(parsed, dict) else default
+            except Exception:  # noqa: BLE001
+                return default
+        return v
+    return v
+
+
 def gen_html(template_id, params, out_path):
     """按模板 + 参数生成 fx.html。未提供的参数用模板默认值。"""
     tpls = {t["id"]: t for t in list_templates()}
@@ -134,7 +192,7 @@ def gen_html(template_id, params, out_path):
         if k not in merged:
             raise SystemExit(f"[x] 模板 {template_id} 不认识参数 {k!r}；"
                              f"可用：{sorted(merged)}")
-        merged[k] = v
+        merged[k] = _coerce_param(v, merged[k])
     html = open(src, encoding="utf-8").read()
     for k, v in merged.items():
         token = "{{" + k.upper() + "}}"
@@ -163,12 +221,14 @@ def read_duration(html_path, default=6.0):
 
 # ---------------------------------------------------------------- 渲染驱动
 
-def _run_node(args, log=None):
+def _run_node(args, log=None, env_extra=None):
     node = shutil.which("node") or "node"
     env = dict(os.environ)
     chrome = find_chrome()
     if chrome:
         env["SV_CHROME"] = chrome     # 免去 js 侧逐个 --version 试探
+    if env_extra:
+        env.update(env_extra)         # 单次调用的环境覆盖（如 SV_FX_AUDIT=0）
     p = subprocess.run([node, RENDER_JS] + args, capture_output=True,
                        text=True, env=env, timeout=3600)
     if log and p.stderr:
@@ -180,12 +240,45 @@ def _run_node(args, log=None):
     return json.loads(lines[-1])
 
 
+def _audit_or_die(html_path, info):
+    """渲染器回传的 DOM 碰撞审计结果非空 → fail build（人话报错）。
+
+    开关与 JS 侧同源：SV_FX_AUDIT=0 关闭（默认开）。violations 是渲染器在
+    t=0.3/1.0/中点/duration-0.3 四个时间点同步扫出来的：
+      text-overlap 不同父元素文本盒相交 >4px²（父子包含豁免）
+      text-clip    文本越出画布 / 被 overflow!=visible 的祖先裁掉
+      off-canvas   视觉元素越出画布（装饰出血需 data-audit-ignore 显式豁免）
+      cjk-squeeze  CJK 被挤成一字一行的窄柱
+    """
+    audit = (info or {}).get("audit") or {}
+    vs = audit.get("violations") or []
+    if not vs or os.environ.get("SV_FX_AUDIT", "1") == "0":
+        return info
+    by_type = {}
+    for v in vs:
+        by_type[v.get("type")] = by_type.get(v.get("type"), 0) + 1
+    summary = "、".join(f"{k}×{n}" for k, n in sorted(by_type.items()))
+    lines = [f"[x] fx 页面 {os.path.basename(html_path)} DOM 碰撞审计不通过："
+             f"{len(vs)} 处（{summary}；时间点 {audit.get('checked')}）"]
+    for v in vs[:12]:
+        lines.append(f"    t={v.get('t', 0):.2f}s [{v.get('type')}] "
+                     f"{v.get('selector', '-')}"
+                     f"{('「' + v.get('text') + '」') if v.get('text') else ''}"
+                     f" {v.get('detail', '')}".rstrip())
+    if len(vs) > 12:
+        lines.append(f"    …另有 {len(vs) - 12} 处")
+    lines.append("    装饰性出血层可加 data-audit-ignore 豁免；SV_FX_AUDIT=0 可关闭审计。")
+    raise SystemExit("\n".join(lines))
+
+
 def render_frames(html_path, out_dir, w, h, fps=30, t0=0.0, t1=None,
-                  jpeg=False, log=None, dpr=2):
+                  jpeg=False, log=None, dpr=2, audit=None):
     """渲染 [t0, t1] 的整段帧。返回 {frames, duration, dir, mode}。
 
     dpr=2 超采样（物理 2× 截图），交给调用方缩回目标尺寸——小字抗锯齿
     是成片清晰度的主要来源；dpr=1 用于快速预览。
+    DOM 碰撞审计随截帧一并执行（audit=False 可显式关闭，仅子进程环境生效；
+    violations 非空时渲染器不出帧，这里直接抛 SystemExit fail build）。
     """
     a = ["--out", out_dir, "--w", str(int(w)), "--h", str(int(h)),
          "--fps", str(fps), "--dpr", str(dpr)]
@@ -195,7 +288,10 @@ def render_frames(html_path, out_dir, w, h, fps=30, t0=0.0, t1=None,
         a += ["--t1", str(t1)]
     if jpeg:
         a.append("--jpeg")
-    return _run_node([os.path.abspath(html_path)] + a, log=log)
+    env_extra = {"SV_FX_AUDIT": "0"} if audit is False else None
+    return _audit_or_die(html_path,
+                         _run_node([os.path.abspath(html_path)] + a, log=log,
+                                   env_extra=env_extra))
 
 
 def render_single(html_path, out_dir, t, w, h, jpeg=False, dpr=1):
@@ -258,6 +354,12 @@ def prerender(content_path, shots, w, h, fps=30, log=None):
     """
     log = log or (lambda s: print(s))
     dpr = 2 if int(w) <= 1920 else 1
+    # 超采样逃生口：个别机器 Chrome 软合成在 dpr=2 下楔死（captureScreenshot
+    # 60s 超时），SV_FX_DPR=1 降到原生分辨率截帧，牺牲抗锯齿换可用。
+    try:
+        dpr = int(os.environ.get("SV_FX_DPR", dpr))
+    except ValueError:
+        pass
     done = []
     for it in shots:
         sid = str(it.get("id") or "")
@@ -356,6 +458,10 @@ def selftest():
         print("FAIL: 找不到 node（htmlfx 截帧需要）")
         return 1
     tmp = tempfile.mkdtemp(prefix="htmlfx-selftest-")
+    # 自检只冒烟"截帧链路"本身：审计会命中现存模板的已知问题（网格出血等），
+    # 那是审计器在干活，不该把渲染自检搞挂——审计有自己的验证路径。
+    old_audit = os.environ.get("SV_FX_AUDIT")
+    os.environ["SV_FX_AUDIT"] = "0"
     try:
         html = gen_html("pixel-title", {"TITLE": "自检 K3.1", "SUB": "htmlfx selftest"},
                         os.path.join(tmp, "sample.html"))
@@ -370,6 +476,10 @@ def selftest():
               f"（chrome={os.path.basename(find_chrome())}）")
         return 0
     finally:
+        if old_audit is None:
+            os.environ.pop("SV_FX_AUDIT", None)
+        else:
+            os.environ["SV_FX_AUDIT"] = old_audit
         shutil.rmtree(tmp, ignore_errors=True)
 
 

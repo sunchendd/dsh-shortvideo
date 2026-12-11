@@ -1,0 +1,301 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<!-- fx-template land-donut：横屏占比卡。SVG donut 分段扫角 + 中心总数卷动 + 图例行 + 尾段琥珀警示标注 -->
+<style>
+html,body{margin:0;padding:0;width:1920px;height:1080px;overflow:hidden;background:#F7F8FA;
+  -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+:root{--bg:#F7F8FA;--accent:#30A2FF;--accent-d:#0E86E0;--accent-l:#6FBAFF;--amber:#FDB515;
+  --ink:#15171C;--dim:#5A6472;--faint:#9AA3B2;--line:#E3E7EE;--glass:rgba(255,255,255,.72)}
+#stage{position:relative;width:1920px;height:1080px;overflow:hidden;transform-origin:50% 50%;
+  font-family:-apple-system,"PingFang SC","Noto Sans SC","Helvetica Neue",Arial,sans-serif;color:var(--ink)}
+#bg{position:absolute;inset:0;background:
+  
+  radial-gradient(1150px 740px at 88% -12%,rgba(48,162,255,.14),transparent 62%),
+  radial-gradient(980px 680px at -6% 112%,rgba(253,181,21,.12),transparent 58%),
+  linear-gradient(158deg,#FAFBFD 0%,#F4F6FA 46%,#EDF1F7 100%)}
+#grid{position:absolute;inset:0;background-image:
+  linear-gradient(to right,rgba(21,23,28,.032) 1px,transparent 1px),
+  linear-gradient(to bottom,rgba(21,23,28,.032) 1px,transparent 1px);
+  background-size:96px 96px;background-position:48px 48px}
+.glass{background:#FFFFFF;
+  border:1px solid var(--line);border-radius:20px;
+  box-shadow:0 1px 2px rgba(21,23,28,.04),0 18px 44px rgba(21,23,28,.08),
+             inset 0 1px 0 rgba(255,255,255,.9)}
+.tag{display:inline-flex;align-items:center;gap:10px;height:46px;padding:0 22px;border-radius:999px;
+  font-size:21px;font-weight:800;letter-spacing:.14em;color:var(--dim);
+  background:#FFFFFF;border:1px solid var(--line);white-space:nowrap}
+.tag.blue{background:var(--accent);border-color:var(--accent);color:#fff;
+  box-shadow:0 8px 20px rgba(48,162,255,.35)}
+.tag.amber{background:var(--amber);border-color:var(--amber);color:#15171C;
+  box-shadow:0 8px 20px rgba(253,181,21,.35)}
+.num{font-variant-numeric:tabular-nums}
+header{position:absolute;left:96px;top:92px;display:flex;align-items:center;gap:24px;opacity:0}
+#meta{font-size:23px;font-weight:600;color:var(--dim);letter-spacing:.06em}
+#title{position:absolute;left:96px;top:182px;width:1300px;font-size:60px;line-height:1.2;
+  font-weight:800;letter-spacing:-.02em}
+.tmask{overflow:hidden;padding-bottom:4px}
+.tline{display:block;transform:translateY(112%)}
+.hl{position:relative;white-space:nowrap}
+.hl i{position:absolute;left:-2px;right:-2px;bottom:2px;height:12px;border-radius:6px;
+  background:linear-gradient(90deg,rgba(253,181,21,.9),rgba(253,181,21,.55));
+  transform:scaleX(0);transform-origin:left center;z-index:-1}
+/* 左卡：donut */
+#left{position:absolute;left:96px;top:322px;width:854px;height:490px;box-sizing:border-box;
+  opacity:0;transform:translateY(30px) scale(.97)}
+#donut{position:absolute;left:50%;top:44px;transform:translateX(-50%)}
+#donut circle.seg{fill:none;stroke-linecap:butt}
+#ctext{position:absolute;left:0;right:0;top:200px;text-align:center;display:flex;align-items:baseline;
+  justify-content:center;gap:6px;opacity:0;transform:translateY(14px)}
+#ctext b{font-size:88px;font-weight:800;letter-spacing:-.03em;line-height:1;
+  font-variant-numeric:tabular-nums}
+#clabel{position:absolute;left:0;right:0;top:306px;text-align:center;font-size:23px;font-weight:700;
+  color:var(--dim);letter-spacing:.08em;opacity:0}
+#callout{position:absolute;left:30px;top:92px;display:flex;align-items:center;gap:0;opacity:0;
+  transform:translateY(10px) scale(.9)}
+#callout .tag{height:42px;font-size:19px;letter-spacing:.08em}
+#leader{position:absolute;height:3px;border-radius:2px;background:var(--amber);
+  transform-origin:left center;transform:scaleX(0)}
+#lnote{position:absolute;left:48px;right:48px;bottom:30px;display:flex;align-items:center;gap:14px;
+  font-size:21px;font-weight:600;color:var(--dim);opacity:0}
+#lnote b{width:10px;height:10px;border-radius:50%;background:var(--amber);
+  box-shadow:0 0 0 5px rgba(253,181,21,.16);flex:none}
+/* 右列：图例行 */
+#rows{position:absolute;left:1010px;top:322px;width:814px;display:flex;flex-direction:column;gap:18px}
+.lrow{position:relative;height:96px;box-sizing:border-box;padding:0 30px;display:flex;
+  align-items:center;gap:18px;opacity:0;transform:translateX(26px)}
+.lrow .dot{width:18px;height:18px;border-radius:6px;flex:none;transform:scale(0)}
+.lrow .nm{flex:1;font-size:29px;font-weight:800;letter-spacing:.02em}
+.lrow .pct{font-size:33px;font-weight:800;font-variant-numeric:tabular-nums;min-width:104px;
+  text-align:right;opacity:0;transform:translateY(8px)}
+.lrow .gib{font-size:21px;font-weight:700;color:var(--faint);font-variant-numeric:tabular-nums;
+  min-width:104px;text-align:right;opacity:0}
+.lrow .bar{position:absolute;left:30px;right:30px;bottom:13px;height:8px;border-radius:4px;
+  background:rgba(21,23,28,.05)}
+.lrow .fill{position:absolute;left:30px;bottom:13px;height:8px;border-radius:4px;
+  transform:scaleX(0);transform-origin:left center}
+#particles{position:absolute;inset:0;pointer-events:none}
+.pd{position:absolute;left:0;top:0;border-radius:50%;will-change:transform,opacity}
+
+/* 合成器提升：动效元素不随帧重光栅化（4K 逐帧截屏的稳定性关键） */
+header,.tag,.tline,#left,#ctext,#clabel,#callout,.lrow,.dot,.pct,.gib,.fill,#lnote,#donut{will-change:transform,opacity}
+#cval{will-change:transform,opacity}
+</style></head>
+<body>
+<div id="stage">
+  <div id="bg"></div><div id="grid"></div>
+      <header>
+    <span class="tag blue" id="kick">显存构成</span>
+    <span id="meta">100 GiB 单卡 · 样片口径</span>
+  </header>
+  <div id="title"></div>
+  <div class="glass" id="left">
+    <svg id="donut" width="440" height="440" viewBox="0 0 440 440"></svg>
+    <div id="ctext"><b id="cval">0</b></div>
+    <div id="clabel">GiB 显存</div>
+    <div id="callout"><span class="tag amber">白扔 ≈ 9 GiB</span></div>
+    <div id="leader"></div>
+    <div id="lnote"><b></b><span>碎片 9% 在高并发下被放大</span></div>
+  </div>
+  <div id="rows"></div>
+  <div id="particles"></div>
+</div>
+<script>
+// 确定性动效：seek(t) 只依赖 t；禁 rAF / Date.now / CSS animation 自动播放。
+const TITLE = "碎片 9%，就是白扔的显存";
+const HL = "9%";
+const ITEMS = [["模型权重", 38], ["KV 缓存", 31], ["激活值", 22], ["碎片浪费", 9]];        // [[名称, 数值], ...]，末段为警示段（琥珀）
+const CENTER = ["100", "GiB 显存"];      // [中心数值, 中心标签]
+const DURATION = 6.5;
+
+const clamp01 = p => Math.min(1, Math.max(0, p));
+const eo3 = p => 1 - Math.pow(1 - p, 3);
+const eio = p => p < .5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
+const spring = p => { p = clamp01(p); return 1 + 2.2 * Math.pow(p - 1, 3) + 1.2 * Math.pow(p - 1, 2); };
+const fmt = (v, d) => v.toFixed(d).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+
+// 标题：蒙版行 + 关键词划线
+const titleBox = document.getElementById("title");
+const lineEls = [];
+TITLE.split(/<br\s*\/?>/i).forEach(line => {
+  const mask = document.createElement("div"); mask.className = "tmask";
+  const inner = document.createElement("span"); inner.className = "tline";
+  let mark = null;
+  if (HL && line.indexOf(HL) >= 0) {
+    const at = line.indexOf(HL);
+    mark = document.createElement("span"); mark.className = "hl";
+    mark.appendChild(document.createTextNode(HL));
+    const bar = document.createElement("i"); mark.appendChild(bar);
+    inner.appendChild(document.createTextNode(line.slice(0, at)));
+    inner.appendChild(mark);
+    inner.appendChild(document.createTextNode(line.slice(at + HL.length)));
+  } else inner.appendChild(document.createTextNode(line));
+  mask.appendChild(inner); titleBox.appendChild(mask);
+  lineEls.push({ line: inner, bar: mark ? mark.querySelector("i") : null });
+});
+
+// ---- donut：圆环分段（stroke-dasharray 扫角），末段琥珀警示 ----
+const NS = "http://www.w3.org/2000/svg";
+const svg = document.getElementById("donut");
+const CX = 220, CY = 220, R = 150, STW = 46;
+const C = 2 * Math.PI * R;
+const TOTAL = ITEMS.reduce((s, it) => s + it[1], 0) || 1;
+const COLORS = ["#30A2FF", "#6FBAFF", "#0E86E0", "#FDB515", "#9AA3B2"];
+const GAP = 5;   // 段间白隙（px 弧长）
+let cum = 0;
+const segs = ITEMS.map((it, i) => {
+  const frac = it[1] / TOTAL;
+  const circ = document.createElementNS(NS, "circle");
+  circ.setAttribute("class", "seg");
+  circ.setAttribute("cx", CX); circ.setAttribute("cy", CY); circ.setAttribute("r", R);
+  circ.setAttribute("stroke", COLORS[i % COLORS.length]);
+  circ.setAttribute("stroke-width", STW);
+  circ.setAttribute("transform", "rotate(-90 " + CX + " " + CY + ")");
+  svg.appendChild(circ);
+  const seg = { circ, frac, start: cum, color: COLORS[i % COLORS.length] };
+  cum += frac;
+  return seg;
+});
+// 中心数值
+const cval = document.getElementById("cval");
+// 末段（警示段）中点角 → 引导线终点
+const lastFrac = ITEMS[ITEMS.length - 1][1] / TOTAL;
+const midU = 1 - lastFrac / 2;                       // 末段中点（0..1 顺时针，从顶起）
+const angDeg = -90 + 360 * midU;
+const angRad = angDeg * Math.PI / 180;
+const PR = R + STW / 2 + 22;
+const pxPt = 220 + PR * Math.cos(angRad), pyPt = 220 + PR * Math.sin(angRad);
+// donut svg 在卡内 left=50%平移：卡宽 854，svg 440 → svgLeft = (854-440)/2 = 207
+const svgLeft = (854 - 440) / 2, svgTop = 44;
+const ptCardX = svgLeft + pxPt, ptCardY = svgTop + pyPt;
+// 引导线：从标注 chip 右缘 → 末段外缘
+const leader = document.getElementById("leader");
+const chipEl = document.querySelector("#callout .tag");
+const chipX = 30, chipY = 92, chipH = 42;
+(function placeLeader() {
+  const probe = chipEl.getBoundingClientRect();
+  const x1 = chipX + probe.width + 8, y1 = chipY + chipH / 2;
+  const dx = ptCardX - x1, dy = ptCardY - y1;
+  const len = Math.max(10, Math.sqrt(dx * dx + dy * dy));
+  const a = Math.atan2(dy, dx) * 180 / Math.PI;
+  leader.style.left = x1 + "px"; leader.style.top = y1 + "px";
+  leader.style.width = (len - 26) + "px";
+  leader.style.transform = "rotate(" + a.toFixed(2) + "deg) scaleX(0)";
+})();
+
+// ---- 右列图例行 ----
+const rowsBox = document.getElementById("rows");
+const rowEls = [];
+ITEMS.forEach((it, i) => {
+  const el = document.createElement("div"); el.className = "lrow glass";
+  const pct = it[1] / TOTAL * 100;
+  el.innerHTML =
+    '<span class="dot" style="background:' + COLORS[i % COLORS.length] + '"></span>' +
+    '<span class="nm">' + it[0] + '</span>' +
+    '<span class="pct num" style="color:' + (i === ITEMS.length - 1 ? "#B8860B" : "var(--ink)") + '">' +
+      pct.toFixed(0) + '%</span>' +
+    '<span class="gib num">' + it[1] + ' GiB</span>' +
+    '<div class="bar"></div><div class="fill" style="background:' + COLORS[i % COLORS.length] + '"></div>';
+  rowsBox.appendChild(el);
+  rowEls.push({ el, fill: el.querySelector(".fill"), pctEl: el.querySelector(".pct"),
+                gib: el.querySelector(".gib"), dot: el.querySelector(".dot"),
+                frac: it[1] / TOTAL, warn: i === ITEMS.length - 1 });
+});
+// 粒子
+const pBox = document.getElementById("particles");
+const prand = (n => () => { n ^= n << 13; n ^= n >>> 17; n ^= n << 5; n >>>= 0; return n / 4294967296; })(7703);
+const parts = [];
+for (let i = 0; i < 14; i++) {
+  const d = document.createElement("div"); d.className = "pd";
+  const r = 3 + prand() * 4; d.style.width = r + "px"; d.style.height = r + "px";
+  d.style.background = prand() > .78 ? "rgba(253,181,21,.9)" : "rgba(48,162,255,.9)";
+  pBox.appendChild(d);
+  parts.push({ el: d, x0: prand() * 100, y0: prand() * 100, vy: .5 + prand() * .75,
+               ax: .6 + prand() * 1.1, w1: .3 + prand() * .4, p1: prand() * 6.28,
+               w2: .6 + prand() * .8, p2: prand() * 6.28 });
+}
+
+const stage = document.getElementById("stage");
+const headerEl = document.querySelector("header");
+const kick = document.getElementById("kick"), meta = document.getElementById("meta");
+const left = document.getElementById("left");
+const ctext = document.getElementById("ctext");
+const clabel = document.getElementById("clabel");
+const lnote = document.getElementById("lnote");
+const callout = document.getElementById("callout");
+const CV = parseFloat(CENTER[0]) || 0;
+const CV_DEC = (String(CENTER[0]).split(".")[1] || "").length;
+
+window.__fx = { duration: DURATION, seek(t) {
+  // 连续型写手统一 15Hz 量化：奇数帧零失效，降低 4K 软件合成压力（结果仍只依赖 t）
+  const tq = Math.floor(t * 15) / 15;
+  const bp = clamp01((t - DURATION * .85) / (DURATION * .15));
+  stage.style.transform = "scale(" + (1 + .012 * eio(bp)).toFixed(5) + ")";
+  const kp = spring(clamp01((t - .05) / .5));
+  kick.style.opacity = clamp01((t - .05) / .3).toFixed(3);
+  kick.style.transform = "scale(" + (.86 + .14 * kp).toFixed(4) + ")";
+  meta.style.opacity = (eo3(clamp01((t - .22) / .5)) * .95).toFixed(3);
+  headerEl.style.opacity = eo3(clamp01((t - .05) / .4)).toFixed(3);
+  lineEls.forEach((L, i) => {
+    const p = eo3(clamp01((t - .14 - i * .09) / .6));
+    L.line.style.transform = "translateY(" + (112 * (1 - p)).toFixed(3) + "%)";
+    if (L.bar) L.bar.style.transform = "scaleX(" + eo3(clamp01((t - .5 - i * .09) / .5)).toFixed(4) + ")";
+  });
+  const cp = spring(clamp01((t - .35) / .7));
+  left.style.opacity = clamp01((t - .35) / .4).toFixed(3);
+  left.style.transform = "translateY(" + (30 * (1 - clamp01((t - .35) / .7))).toFixed(2) +
+    "px) scale(" + (.97 + .03 * cp).toFixed(4) + ")";
+  // donut 分段扫角（整体 0.85→2.35s；各段只在自己的区间里画）
+  const sweep = eio(clamp01((t - .85) / 1.5));
+  segs.forEach(s => {
+    const local = clamp01((sweep - s.start) / s.frac);
+    const len = Math.max(0, s.frac * C - GAP) * local;
+    s.circ.setAttribute("stroke-dasharray", len.toFixed(2) + " " + (C - len).toFixed(2));
+    s.circ.setAttribute("stroke-dashoffset", (-s.start * C).toFixed(2));
+    s.circ.style.opacity = local > 0 ? "1" : "0";
+  });
+  // 中心总数同步卷动
+  cval.textContent = fmt(CV * sweep, CV_DEC);
+  const tp = eo3(clamp01((t - 1.2) / .5));
+  ctext.style.opacity = tp.toFixed(3);
+  ctext.style.transform = "translateY(" + (14 * (1 - tp)).toFixed(2) + "px)";
+  clabel.style.opacity = eo3(clamp01((t - 2.3) / .5)).toFixed(3);
+  // 末段警示：标注 chip 弹出 + 引导线甩出 + 琥珀段呼吸
+  const warnT = .85 + 1.5 * (1 - lastFrac / 2);
+  const wp = spring(clamp01((t - warnT) / .5));
+  callout.style.opacity = wp > .1 ? wp.toFixed(3) : "0";
+  callout.style.transform = "translateY(" + (10 * (1 - clamp01((t - warnT) / .5))).toFixed(2) +
+    "px) scale(" + (.9 + .1 * wp).toFixed(4) + ")";
+  leader.style.transform = "rotate(" + leader.style.transform.match(/rotate\(([-\d.]+)deg\)/)[1] +
+    "deg) scaleX(" + eo3(clamp01((t - warnT - .15) / .45)).toFixed(4) + ")";
+  if (segs.length) {
+    const w = segs[segs.length - 1];
+    const pulse = sweep >= .999 ? (.8 + .2 * (0.5 + 0.5 * Math.sin((tq - 2.4) * 3))) : 1;
+    w.circ.style.opacity = pulse.toFixed(3);
+  }
+  lnote.style.opacity = eo3(clamp01((t - 2.9) / .6)).toFixed(3);
+  // 右列图例行：侧滑 + 色点弹入 + 百分比上浮 + 条形生长
+  rowEls.forEach((r, i) => {
+    const p = eo3(clamp01((t - 1.0 - i * .16) / .6));
+    r.el.style.opacity = p.toFixed(3);
+    r.el.style.transform = "translateX(" + (26 * (1 - p)).toFixed(2) + "px)";
+    r.dot.style.transform = "scale(" + spring(clamp01((t - 1.15 - i * .16) / .45)).toFixed(4) + ")";
+    const vp = eo3(clamp01((t - 1.35 - i * .16) / .5));
+    r.pctEl.style.opacity = vp.toFixed(3);
+    r.pctEl.style.transform = "translateY(" + (8 * (1 - vp)).toFixed(2) + "px)";
+    r.gib.style.opacity = eo3(clamp01((t - 1.5 - i * .16) / .5)).toFixed(3);
+    r.fill.style.transform = "scaleX(" + (eo3(clamp01((t - 1.5 - i * .16) / .7)) * r.frac).toFixed(4) + ")";
+    // 警示行呼吸
+    if (r.warn && sweep >= .999) {
+      r.pctEl.style.opacity = (.75 + .25 * (0.5 + 0.5 * Math.sin((tq - 2.4) * 3))).toFixed(3);
+    }
+  });
+  for (const p of parts) {
+    const y = ((p.y0 - tq * p.vy) % 100 + 100) % 100;
+    const x = p.x0 + Math.sin(tq * p.w1 + p.p1) * p.ax;
+    p.el.style.transform = "translate3d(" + (x / 100 * 1920).toFixed(1) + "px," +
+      (y / 100 * 1080).toFixed(1) + "px,0)";
+    p.el.style.opacity = (.09 + .15 * (0.5 + 0.5 * Math.sin(tq * p.w2 + p.p2))).toFixed(3);
+  }
+}};
+</script>
+</body></html>

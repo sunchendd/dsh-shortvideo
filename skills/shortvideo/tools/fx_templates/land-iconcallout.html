@@ -1,0 +1,260 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<!-- fx-template land-iconcallout：横屏三步卡。图标画线生长 + 步骤徽标 + 虚线连接箭头 + 底部步骤进度 -->
+<style>
+html,body{margin:0;padding:0;width:1920px;height:1080px;overflow:hidden;background:#F7F8FA;
+  -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+:root{--bg:#F7F8FA;--accent:#30A2FF;--accent-d:#0E86E0;--accent-l:#9CCBFF;--amber:#FDB515;
+  --ink:#15171C;--dim:#5A6472;--faint:#9AA3B2;--line:#E3E7EE;--glass:rgba(255,255,255,.72)}
+#stage{position:relative;width:1920px;height:1080px;overflow:hidden;transform-origin:50% 50%;
+  font-family:-apple-system,"PingFang SC","Noto Sans SC","Helvetica Neue",Arial,sans-serif;color:var(--ink)}
+#bg{position:absolute;inset:0;background:
+  
+  radial-gradient(1150px 740px at 88% -12%,rgba(48,162,255,.14),transparent 62%),
+  radial-gradient(980px 680px at -6% 112%,rgba(253,181,21,.12),transparent 58%),
+  linear-gradient(158deg,#FAFBFD 0%,#F4F6FA 46%,#EDF1F7 100%)}
+#grid{position:absolute;inset:0;background-image:
+  linear-gradient(to right,rgba(21,23,28,.032) 1px,transparent 1px),
+  linear-gradient(to bottom,rgba(21,23,28,.032) 1px,transparent 1px);
+  background-size:96px 96px;background-position:48px 48px}
+/* 可选底图（BACKGROUND 参数）：原图 30% 叠在浅底上 + 上下浅色渐变遮罩保字区对比 */
+#bgphoto{display:none;position:absolute;inset:0;background-size:cover;background-position:center;
+  opacity:.3;pointer-events:none}
+#bgveil{display:none;position:absolute;inset:0;pointer-events:none;background:
+  linear-gradient(180deg,rgba(247,248,250,.94) 0%,rgba(247,248,250,.42) 24%,
+                  rgba(247,248,250,.34) 55%,rgba(247,248,250,.88) 100%)}
+.glass{background:#FFFFFF;
+  border:1px solid var(--line);border-radius:20px;
+  box-shadow:0 1px 2px rgba(21,23,28,.04),0 18px 44px rgba(21,23,28,.08),
+             inset 0 1px 0 rgba(255,255,255,.9)}
+.tag{display:inline-flex;align-items:center;gap:10px;height:46px;padding:0 22px;border-radius:999px;
+  font-size:21px;font-weight:800;letter-spacing:.14em;color:var(--dim);
+  background:#FFFFFF;border:1px solid var(--line);white-space:nowrap}
+.tag.blue{background:var(--accent);border-color:var(--accent);color:#fff;
+  box-shadow:0 8px 20px rgba(48,162,255,.35)}
+.num{font-variant-numeric:tabular-nums}
+header{position:absolute;left:96px;right:320px;top:92px;display:flex;align-items:center;gap:24px;opacity:0}
+#meta{font-size:23px;font-weight:600;color:var(--dim);letter-spacing:.06em;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:1}
+/* 标题 + 副题：流式排布（副题跟随标题实际行数下移，不写死槽位） */
+#thead-flow{position:absolute;left:96px;top:180px;width:1728px;display:flex;flex-direction:column;gap:14px}
+#title{font-size:60px;line-height:1.32;
+  font-weight:800;letter-spacing:-.02em;text-wrap:balance}
+.tline{display:block;opacity:0;transform:translateY(24px)}
+.hl{position:relative;white-space:nowrap}
+.hl i{position:absolute;left:-2px;right:-2px;bottom:2px;height:12px;border-radius:6px;
+  background:linear-gradient(90deg,rgba(253,181,21,.9),rgba(253,181,21,.55));
+  transform:scaleX(0);transform-origin:left center;z-index:-1}
+#subtitle{font-size:27px;font-weight:600;color:var(--dim);
+  letter-spacing:.04em;opacity:0;transform:translateY(12px);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* 步骤卡 */
+#steps{position:absolute;left:96px;top:348px;width:1728px;height:380px;box-sizing:border-box}
+.step{position:absolute;top:0;width:576px;height:380px;box-sizing:border-box;padding:32px 36px;
+  opacity:0;transform:translateY(28px) scale(.94);background:none;border:none;box-shadow:none;border-radius:0}
+.step + .step{border-left:1px solid var(--line)}
+.step .shead{display:flex;align-items:flex-start;justify-content:space-between}
+.step .sc{height:40px;padding:0 18px;border-radius:12px;display:inline-flex;align-items:center;
+  font-size:18px;font-weight:800;letter-spacing:.2em;color:var(--accent-d);
+  background:rgba(48,162,255,.12);border:1px solid rgba(48,162,255,.28);
+  transform:scale(.85);opacity:0}
+.step .ic{width:92px;height:92px;border-radius:26px;background:rgba(48,162,255,.10);
+  border:1px solid rgba(48,162,255,.24);display:flex;align-items:center;justify-content:center}
+.step .ic svg{width:50px;height:50px;fill:none;stroke:var(--accent);stroke-width:2.4;
+  stroke-linecap:round;stroke-linejoin:round}
+.step .st{font-size:35px;font-weight:800;letter-spacing:.01em;margin-top:26px;white-space:nowrap;
+  overflow:hidden;text-overflow:ellipsis}
+.step .sd{font-size:23px;font-weight:600;color:var(--dim);margin-top:10px;letter-spacing:.02em;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.step .foot{position:absolute;left:36px;right:36px;bottom:28px;display:flex;align-items:center;
+  justify-content:space-between;border-top:1px solid var(--line);padding-top:18px}
+.step .micro{font-size:18px;font-weight:700;color:var(--faint);letter-spacing:.16em;opacity:0}
+.step .pg{font-size:18px;font-weight:800;color:var(--accent-d);letter-spacing:.12em;opacity:0}
+/* 底部步骤进度（装饰 + 语义双关，仍在安全区内） */
+#sprog{position:absolute;left:96px;top:788px;width:1728px;display:flex;gap:72px;opacity:0}
+#sprog i{flex:1;height:8px;border-radius:4px;background:rgba(21,23,28,.07);transform:scaleX(1);
+  transform-origin:left center;position:relative;overflow:hidden}
+#sprog i b{position:absolute;inset:0;border-radius:4px;background:linear-gradient(90deg,var(--accent),var(--accent-l));
+  transform:scaleX(0);transform-origin:left center}
+#particles{position:absolute;inset:0;pointer-events:none}
+.pd{position:absolute;left:0;top:0;border-radius:50%;will-change:transform,opacity}
+
+/* 合成器提升：动效元素不随帧重光栅化（4K 逐帧截屏的稳定性关键） */
+header,.tag,.tline,#subtitle,.step,.sc,.micro,.pg,#sprog i b{will-change:transform,opacity}
+</style></head>
+<body>
+<div id="stage">
+  <div id="bg" data-audit-ignore></div><div id="bgphoto" data-audit-ignore></div><div id="bgveil" data-audit-ignore></div><div id="grid" data-audit-ignore></div>
+      <header>
+    <span class="tag blue" id="kick">{{KICKER}}</span>
+    <span id="meta">{{META}}</span>
+  </header>
+  <div id="thead-flow">
+    <div id="title"></div>
+    <div id="subtitle">{{SUBTITLE}}</div>
+  </div>
+  <div id="steps" class="glass"></div>
+  <div id="sprog"><i><b></b></i><i><b></b></i><i><b></b></i></div>
+  <div id="particles" data-audit-ignore></div>
+</div>
+<script>
+// 确定性动效：seek(t) 只依赖 t；禁 rAF / Date.now / CSS animation 自动播放。
+const TITLE = "{{TITLE}}";
+const HL = "{{HL}}";
+const ITEMS = {{ITEMS}};        // [[图标, 标题, 说明, 底部微标签], ...]
+const DURATION = {{DURATION}};
+
+// 可选底图：BACKGROUND = 项目根相对路径（或 file:/// 绝对路径），留空保持纯色底
+const BG = "{{BACKGROUND}}";
+if (BG) {
+  // 项目根 = 去掉 examples/fx/<slug>/<file> 后缀的 location；相对路径从根解析
+  const root = location.href.replace(/examples\/fx\/[^/]+\/[^/?#]+$/, "");
+  const bgurl = /^(file:|\/|https?:)/.test(BG) ? BG : new URL(BG, root).href;
+  const ph = document.getElementById("bgphoto");
+  ph.style.backgroundImage = 'url("' + bgurl + '")';
+  ph.style.display = "block";
+  document.getElementById("bgveil").style.display = "block";
+}
+
+const clamp01 = p => Math.min(1, Math.max(0, p));
+const eo3 = p => 1 - Math.pow(1 - p, 3);
+const eio = p => p < .5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
+const spring = p => { p = clamp01(p); return 1 + 2.2 * Math.pow(p - 1, 3) + 1.2 * Math.pow(p - 1, 2); };
+
+// 标题：整行淡入上浮（不裁切）+ 关键词划线
+const titleBox = document.getElementById("title");
+const lineEls = [];
+TITLE.split(/<br\s*\/?>/i).forEach(line => {
+  const inner = document.createElement("span"); inner.className = "tline";
+  let mark = null;
+  if (HL && line.indexOf(HL) >= 0) {
+    const at = line.indexOf(HL);
+    mark = document.createElement("span"); mark.className = "hl";
+    mark.appendChild(document.createTextNode(HL));
+    const bar = document.createElement("i"); mark.appendChild(bar);
+    inner.appendChild(document.createTextNode(line.slice(0, at)));
+    inner.appendChild(mark);
+    inner.appendChild(document.createTextNode(line.slice(at + HL.length)));
+  } else inner.appendChild(document.createTextNode(line));
+  titleBox.appendChild(inner);
+  lineEls.push({ line: inner, bar: mark ? mark.querySelector("i") : null });
+});
+// 文本预算：标题超过 1 行（>85px）自动缩到 42px，副题随流下移也不会压到步骤卡(348px)
+if (titleBox.getBoundingClientRect().height > 85) titleBox.style.fontSize = "42px";
+
+// 图标（48 viewBox，全部描边可画线）
+const ICONS = {
+  gear: '<circle cx="24" cy="24" r="10"/><circle cx="24" cy="24" r="3.5"/>' +
+    Array.from({length: 8}, (_, k) => {
+      const a = k * Math.PI / 4 + Math.PI / 8;
+      const x1 = 24 + 13.5 * Math.cos(a), y1 = 24 + 13.5 * Math.sin(a);
+      const x2 = 24 + 19.5 * Math.cos(a), y2 = 24 + 19.5 * Math.sin(a);
+      return '<line x1="' + x1.toFixed(1) + '" y1="' + y1.toFixed(1) + '" x2="' + x2.toFixed(1) +
+             '" y2="' + y2.toFixed(1) + '"/>';
+    }).join(""),
+  chip: '<rect x="12" y="12" width="24" height="24" rx="4"/><rect x="19" y="19" width="10" height="10" rx="2"/>' +
+    '<line x1="17" y1="4" x2="17" y2="12"/><line x1="31" y1="4" x2="31" y2="12"/>' +
+    '<line x1="17" y1="36" x2="17" y2="44"/><line x1="31" y1="36" x2="31" y2="44"/>' +
+    '<line x1="4" y1="17" x2="12" y2="17"/><line x1="4" y1="31" x2="12" y2="31"/>' +
+    '<line x1="36" y1="17" x2="44" y2="17"/><line x1="36" y1="31" x2="44" y2="31"/>',
+  clock: '<circle cx="24" cy="24" r="17"/><circle cx="24" cy="24" r="2.5"/>' +
+    '<line x1="24" y1="24" x2="24" y2="13"/><line x1="24" y1="24" x2="31" y2="28"/>',
+  db: '<ellipse cx="24" cy="11" rx="14" ry="5"/><path d="M10 11 v26 c0 2.8 6.3 5 14 5 s14 -2.2 14 -5 v-26"/>' +
+    '<path d="M10 24 c0 2.8 6.3 5 14 5 s14 -2.2 14 -5"/>',
+  bolt: '<path d="M27 4 L13 27 h9 l-4 17 L33 20 h-9 z"/>',
+  shield: '<path d="M24 4 L40 10 v12 c0 10 -7 16.5 -16 20 c-9 -3.5 -16 -10 -16 -20 v-12 z"/>' +
+    '<path d="M17 24 l5 5 9 -10"/>'
+};
+const stepsBox = document.getElementById("steps");
+const SW = 576, SGAP = 0;
+const stepEls = [];
+ITEMS.forEach((it, i) => {
+  const el = document.createElement("div"); el.className = "step";
+  el.style.left = (i * (SW + SGAP)).toFixed(1) + "px";
+  const key = ICONS[it[0]] ? it[0] : "db";
+  el.innerHTML =
+    '<div class="shead"><span class="sc">STEP 0' + (i + 1) + '</span>' +
+    '<div class="ic"><svg viewBox="0 0 48 48">' + ICONS[key] + '</svg></div></div>' +
+    '<div class="st">' + it[1] + '</div><div class="sd">' + it[2] + '</div>' +
+    '<div class="foot"><span class="micro">' + (it[3] || "") + '</span>' +
+    '<span class="pg">0' + (i + 1) + ' / 0' + ITEMS.length + '</span></div>';
+  stepsBox.appendChild(el);
+  const shapes = [...el.querySelectorAll(".ic svg *")];
+  shapes.forEach(s => { try { const L = s.getTotalLength();
+    s.style.strokeDasharray = L; s.style.strokeDashoffset = L; } catch (e) {} });
+  stepEls.push({ el, shapes, sc: el.querySelector(".sc"), micro: el.querySelector(".micro"),
+                 pg: el.querySelector(".pg") });
+});
+// 粒子
+const pBox = document.getElementById("particles");
+const prand = (n => () => { n ^= n << 13; n ^= n >>> 17; n ^= n << 5; n >>>= 0; return n / 4294967296; })(8817);
+const parts = [];
+for (let i = 0; i < 14; i++) {
+  const d = document.createElement("div"); d.className = "pd";
+  const r = 3 + prand() * 4; d.style.width = r + "px"; d.style.height = r + "px";
+  d.style.background = prand() > .78 ? "rgba(253,181,21,.9)" : "rgba(48,162,255,.9)";
+  pBox.appendChild(d);
+  parts.push({ el: d, x0: prand() * 100, y0: prand() * 100, vy: .5 + prand() * .75,
+               ax: .6 + prand() * 1.1, w1: .3 + prand() * .4, p1: prand() * 6.28,
+               w2: .6 + prand() * .8, p2: prand() * 6.28 });
+}
+
+const stage = document.getElementById("stage");
+const headerEl = document.querySelector("header");
+const kick = document.getElementById("kick"), meta = document.getElementById("meta");
+const subtitle = document.getElementById("subtitle");
+const sprog = document.getElementById("sprog");
+const sprogBars = [...sprog.querySelectorAll("b")];
+
+window.__fx = { duration: DURATION, seek(t) {
+  // 连续型写手统一 15Hz 量化：奇数帧零失效，降低 4K 软件合成压力（结果仍只依赖 t）
+  const tq = Math.floor(t * 15) / 15;
+  const bp = clamp01((t - DURATION * .85) / (DURATION * .15));
+  stage.style.transform = "scale(" + (1 + .012 * eio(bp)).toFixed(5) + ")";
+  const kp = spring(clamp01((t - .05) / .5));
+  kick.style.opacity = clamp01((t - .05) / .3).toFixed(3);
+  kick.style.transform = "scale(" + (.86 + .14 * kp).toFixed(4) + ")";
+  meta.style.opacity = (eo3(clamp01((t - .22) / .5)) * .95).toFixed(3);
+  headerEl.style.opacity = eo3(clamp01((t - .05) / .4)).toFixed(3);
+  lineEls.forEach((L, i) => {
+    const p = eo3(clamp01((t - .14 - i * .09) / .4));
+    L.line.style.opacity = p.toFixed(3);
+    L.line.style.transform = "translateY(" + (24 * (1 - p)).toFixed(2) + "px)";
+    if (L.bar) L.bar.style.transform = "scaleX(" + eo3(clamp01((t - .5 - i * .09) / .5)).toFixed(4) + ")";
+  });
+  subtitle.style.opacity = eo3(clamp01((t - .6) / .5)).toFixed(3);
+  subtitle.style.transform = "translateY(" + (12 * (1 - eo3(clamp01((t - .6) / .5)))).toFixed(2) + "px)";
+  // 步骤卡：spring 落位 + STEP 徽标弹入 + 图标画线 + 底部微标签浮现（stagger 0.14s）
+  const T0 = .75, TS = .14;
+  stepEls.forEach((s, i) => {
+    const p = spring(clamp01((t - T0 - i * TS) / .6));
+    s.el.style.opacity = clamp01((t - T0 - i * TS) / .4).toFixed(3);
+    s.el.style.transform = "translateY(" + (28 * (1 - clamp01((t - T0 - i * TS) / .6))).toFixed(2) +
+      "px) scale(" + (.94 + .06 * p).toFixed(4) + ")";
+    const scp = spring(clamp01((t - T0 + .15 - i * TS) / .45));
+    s.sc.style.opacity = scp > .1 ? scp.toFixed(3) : "0";
+    s.sc.style.transform = "scale(" + (.85 + .15 * scp).toFixed(4) + ")";
+    const dp = eo3(clamp01((t - T0 + .2 - i * TS) / .7));
+    s.shapes.forEach(x => { try { const L = x.getTotalLength();
+      x.style.strokeDashoffset = (L * (1 - dp)).toFixed(2); } catch (e) {} });
+    s.micro.style.opacity = eo3(clamp01((t - T0 + .5 - i * TS) / .5)).toFixed(3);
+    s.pg.style.opacity = eo3(clamp01((t - T0 + .6 - i * TS) / .5)).toFixed(3);
+  });
+  // 底部步骤进度：最后一段完成感（依步骤节奏点亮，stagger 0.14s）
+  const sp = eo3(clamp01((t - 2.6) / .5));
+  sprog.style.opacity = sp.toFixed(3);
+  sprogBars.forEach((b, i) => {
+    b.style.transform = "scaleX(" + eo3(clamp01((t - 2.6 - i * .14) / .5)).toFixed(4) + ")";
+  });
+  for (const p of parts) {
+    const y = ((p.y0 - tq * p.vy) % 100 + 100) % 100;
+    const x = p.x0 + Math.sin(tq * p.w1 + p.p1) * p.ax;
+    const px = Math.min(1908, Math.max(8, x / 100 * 1920));
+    let py = Math.min(1064, Math.max(8, y / 100 * 1080));
+    if (px > 1655 && py < 175) py = 175;   // 避让右上角 AI 配音角标区
+    p.el.style.transform = "translate3d(" + px.toFixed(1) + "px," + py.toFixed(1) + "px,0)";
+    p.el.style.opacity = (.09 + .15 * (0.5 + 0.5 * Math.sin(tq * p.w2 + p.p2))).toFixed(3);
+  }
+}};
+</script>
+</body></html>

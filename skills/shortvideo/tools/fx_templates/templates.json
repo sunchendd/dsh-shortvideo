@@ -1,156 +1,446 @@
 {
- "templates": [
-  {
-   "id": "pixel-title",
-   "name": "像素拼字首镜（信息密度版）",
-   "file": "pixel-title.html",
-   "note": "细网格底 + 顶栏元信息（角标/面包屑/版本/呼吸灯）+ 像素矩阵组装 + 中型标题裁切显形 + 三枚规格条 + 漂浮粒子/扫描线。对标 vLLM 官方横屏首镜。",
-   "defaults": {
-    "TITLE": "Kimi K3.1 Pro",
-    "SUB": "Day-0 support in vLLM",
-    "LOGOS": [
-     "vLLM",
-     "Moonshot AI"
-    ],
-    "CHIPS": [
-     [
-      "稀疏注意力",
-      "跑在 KDA 混合架构"
-     ],
-     [
-      "KV 缓存",
-      "FP8 / NVFP4 潜在编码"
-     ],
-     [
-      "解码",
-      "上下文并行 + 算子融合"
-     ]
-    ],
-    "KICKER": "DAY-0 快讯",
-    "META": "vLLM Blog · 2026-11-04",
-    "VERSION": "v0.33.0",
-    "BG": "#04060E",
-    "ACCENT": "#3DE8FF",
-    "AMBER": "#FFC22E",
-    "INK": "#D6E0F0",
-    "DURATION": 6.0,
-    "DIM": "#7E8FAC",
-    "LINE": "#D6E0F014",
-    "CELLBG": "#3DE8FF14"
-   }
-  },
-  {
-   "id": "day0-card",
-   "name": "快讯要点卡（信息密度版）",
-   "file": "day0-card.html",
-   "note": "顶栏元信息 + 中型标题裁切显形 + 右侧数据卡×2 + 4 行要点（标题/说明/状态徽标）+ 底部进度分段 + 微粒子。要点格式兼容旧纯文本。",
-   "defaults": {
-    "KICKER": "DAY-0 支持",
-    "TITLE": "首日支持，开箱即用",
-    "POINTS": [
-     [
-      "【稀疏注意力】跑在 KDA 混合架构",
-      "长上下文不再全量算注意力",
-      "ATTN",
-      false
-     ],
-     [
-      "【KV 缓存】FP8 / NVFP4 潜在编码",
-      "MXFP4 索引键，显存更省",
-      "KV",
-      true
-     ],
-     [
-      "预填【token 分片】",
-      "与解码侧解耦，首字更快",
-      "PREFILL",
-      false
-     ],
-     [
-      "解码【上下文并行】",
-      "长序列扩展近乎线性",
-      "DECODE",
-      false
-     ]
-    ],
-    "STATS": [
-     [
-      "Day-0",
-      "",
-      "发布当天即可体验",
-      true
-     ],
-     [
-      "1.2M",
-      "tok/s",
-      "单卡聚合解码吞吐",
-      false
-     ]
-    ],
-    "META": "Kimi K3.1 Pro × vLLM",
-    "SOURCE": "vllm.ai/blog",
-    "FOOTER": "vLLM × Moonshot AI",
-    "BG": "#04060E",
-    "ACCENT": "#3DE8FF",
-    "AMBER": "#FFC22E",
-    "INK": "#D6E0F0",
-    "DURATION": 8.0,
-    "DIM": "#7E8FAC",
-    "LINE": "#D6E0F014",
-    "CELLBG": "#3DE8FF14"
-   }
-  },
-  {
-   "id": "metric-count",
-   "name": "数据快讯卡（信息密度版）",
-   "file": "metric-count.html",
-   "note": "中等主数 tabular 卷动 + 自绘迷你折线（终点脉冲）+ 2×2 指标卡 + 底部脚注 + 微粒子。SPARK 填 SVG path（viewBox 0-100）。",
-   "defaults": {
-    "KICKER": "BENCHMARK",
-    "BENCH": "AgentX · 长上下文聚合吞吐",
-    "WHEN": "2026-11",
-    "VALUE": 7.8,
-    "DECIMALS": 1,
-    "SUFFIX": "x",
-    "LABEL": "每 GPU 吞吐（对比上代旗舰）",
-    "SUB": "同精度 · 同上下文 · 官方复现脚本",
-    "SPARK": "M0,88 C10,84 16,70 24,72 C34,74 40,52 52,48 C64,44 72,26 84,18 L100,10",
-    "CARDS": [
-     [
-      "252K",
-      "tok/s",
-      "P50 单用户",
-      "↑"
-     ],
-     [
-      "196",
-      "tok/s",
-      "P90 单用户",
-      "↑"
-     ],
-     [
-      "41",
-      "ms",
-      "TTFT 中位",
-      "↓ 32%"
-     ],
-     [
-      "96.4",
-      "%",
-      "存活率",
-      ""
-     ]
-    ],
-    "FOOTER": "vLLM 官方基准 · 复现脚本见博客",
-    "BG": "#04060E",
-    "ACCENT": "#3DE8FF",
-    "AMBER": "#FFC22E",
-    "INK": "#D6E0F0",
-    "DURATION": 6.0,
-    "DIM": "#7E8FAC",
-    "LINE": "#D6E0F014",
-    "CELLBG": "#3DE8FF14"
-   }
-  }
- ]
+  "templates": [
+    {
+      "id": "pixel-title",
+      "name": "像素拼字首镜（信息密度版）",
+      "file": "pixel-title.html",
+      "note": "细网格底 + 顶栏元信息（角标/面包屑/版本/呼吸灯）+ 像素矩阵组装 + 中型标题裁切显形 + 三枚规格条 + 漂浮粒子/扫描线。对标 vLLM 官方横屏首镜。 可选 BACKGROUND=本地图片路径（项目根相对，file://），底层背景图（30% 暗化叠加+上下渐变遮罩），留空则纯色底。",
+      "defaults": {
+        "TITLE": "Kimi K3.1 Pro",
+        "SUB": "Day-0 support in vLLM",
+        "LOGOS": [
+          "vLLM",
+          "Moonshot AI"
+        ],
+        "CHIPS": [
+          [
+            "稀疏注意力",
+            "跑在 KDA 混合架构"
+          ],
+          [
+            "KV 缓存",
+            "FP8 / NVFP4 潜在编码"
+          ],
+          [
+            "解码",
+            "上下文并行 + 算子融合"
+          ]
+        ],
+        "KICKER": "DAY-0 快讯",
+        "META": "vLLM Blog · 2026-11-04",
+        "VERSION": "v0.33.0",
+        "BG": "#F7F8FA",
+        "ACCENT": "#30A2FF",
+        "AMBER": "#FDB515",
+        "INK": "#15171C",
+        "DURATION": 6.0,
+        "BACKGROUND": ""
+      }
+    },
+    {
+      "id": "day0-card",
+      "name": "快讯要点卡（信息密度版）",
+      "file": "day0-card.html",
+      "note": "顶栏元信息 + 中型标题裁切显形 + 右侧数据卡×2 + 4 行要点（标题/说明/状态徽标）+ 底部进度分段 + 微粒子。要点格式兼容旧纯文本。 可选 BACKGROUND=本地图片路径（项目根相对，file://），底层背景图（30% 暗化叠加+上下渐变遮罩），留空则纯色底。",
+      "defaults": {
+        "KICKER": "DAY-0 支持",
+        "TITLE": "首日支持，开箱即用",
+        "POINTS": [
+          [
+            "【稀疏注意力】跑在 KDA 混合架构",
+            "长上下文不再全量算注意力",
+            "ATTN",
+            false
+          ],
+          [
+            "【KV 缓存】FP8 / NVFP4 潜在编码",
+            "MXFP4 索引键，显存更省",
+            "KV",
+            true
+          ],
+          [
+            "预填【token 分片】",
+            "与解码侧解耦，首字更快",
+            "PREFILL",
+            false
+          ],
+          [
+            "解码【上下文并行】",
+            "长序列扩展近乎线性",
+            "DECODE",
+            false
+          ]
+        ],
+        "STATS": [
+          [
+            "Day-0",
+            "",
+            "发布当天即可体验",
+            true
+          ],
+          [
+            "1.2M",
+            "tok/s",
+            "单卡聚合解码吞吐",
+            false
+          ]
+        ],
+        "META": "Kimi K3.1 Pro × vLLM",
+        "SOURCE": "vllm.ai/blog",
+        "FOOTER": "vLLM × Moonshot AI",
+        "BG": "#F7F8FA",
+        "ACCENT": "#30A2FF",
+        "AMBER": "#FDB515",
+        "INK": "#15171C",
+        "DURATION": 8.0,
+        "BACKGROUND": ""
+      }
+    },
+    {
+      "id": "metric-count",
+      "name": "数据快讯卡（信息密度版）",
+      "file": "metric-count.html",
+      "note": "中等主数 tabular 卷动 + 自绘迷你折线（终点脉冲）+ 2×2 指标卡 + 底部脚注 + 微粒子。SPARK 填 SVG path（viewBox 0-100）。 可选 BACKGROUND=本地图片路径（项目根相对，file://），底层背景图（30% 暗化叠加+上下渐变遮罩），留空则纯色底。",
+      "defaults": {
+        "KICKER": "BENCHMARK",
+        "BENCH": "AgentX · 长上下文聚合吞吐",
+        "WHEN": "2026-11",
+        "VALUE": 7.8,
+        "DECIMALS": 1,
+        "SUFFIX": "x",
+        "LABEL": "每 GPU 吞吐（对比上代旗舰）",
+        "SUB": "同精度 · 同上下文 · 官方复现脚本",
+        "SPARK": "M0,88 C10,84 16,70 24,72 C34,74 40,52 52,48 C64,44 72,26 84,18 L100,10",
+        "CARDS": [
+          [
+            "252K",
+            "tok/s",
+            "P50 单用户",
+            "↑"
+          ],
+          [
+            "196",
+            "tok/s",
+            "P90 单用户",
+            "↑"
+          ],
+          [
+            "41",
+            "ms",
+            "TTFT 中位",
+            "↓ 32%"
+          ],
+          [
+            "96.4",
+            "%",
+            "存活率",
+            ""
+          ]
+        ],
+        "FOOTER": "vLLM 官方基准 · 复现脚本见博客",
+        "BG": "#F7F8FA",
+        "ACCENT": "#30A2FF",
+        "AMBER": "#FDB515",
+        "INK": "#15171C",
+        "DURATION": 6.0,
+        "BACKGROUND": ""
+      }
+    },
+    {
+      "id": "land-hook",
+      "name": "横屏首镜 · 玻璃数据卡",
+      "file": "land-hook.html",
+      "note": "标题蒙版逐行显形 + 关键词琥珀划线 + 玻璃数据卡（巨数卷动 + 基线/现值对比条）+ 要点胶囊 + 粒子。适用 hook / 定场。 4K 逐帧截屏稳定性约定：不用噪点层/大面积发光层，动效元素一律 will-change 提升。",
+      "defaults": {
+        "KICKER": "推理工程",
+        "META": "vLLM SOSP 2023 · PagedAttention",
+        "TITLE": "同一份 vLLM<br>吞吐差出五倍",
+        "HL": "五倍",
+        "SUB": "差的不只是显卡",
+        "CHIPS": [
+          "PagedAttention",
+          "Prefix Caching",
+          "零碎片"
+        ],
+        "BIGTAG": "相对吞吐",
+        "SRCTAG": "SOSP 2023",
+        "BIGNUM": 5.2,
+        "BIGDEC": 1,
+        "BIGUNIT": "×",
+        "BIGLABEL": "vLLM v0.5 · 相对基线",
+        "BAR1": "基线 v0.1",
+        "V1": "1.0×",
+        "FRAC1": 0.192,
+        "BAR2": "vLLM v0.5",
+        "V2": "5.2×",
+        "FRAC2": 1.0,
+        "FOOTA": "同一份模型",
+        "FOOTB": "显存分法不同",
+        "DELTATAG": "+420%",
+        "DURATION": 6.5,
+        "BACKGROUND": ""
+      }
+    },
+    {
+      "id": "land-table",
+      "name": "横屏对比表 · 玻璃表格卡",
+      "file": "land-table.html",
+      "note": "单张玻璃表格卡：表头强调线生长 + 行级 stagger + 高亮行光带扫入 + 左柱升起 + 「关键」徽标 + 琥珀注脚。ROWS=[口径,旧,新,是否高亮]。 4K 逐帧截屏稳定性约定：不用噪点层/大面积发光层，动效元素一律 will-change 提升。",
+      "defaults": {
+        "KICKER": "显存管理",
+        "META": "vLLM SOSP 2023 · PagedAttention",
+        "TITLE": "显存分法对了，碎片就没了",
+        "HL": "分法对了",
+        "HEAD": [
+          "口径",
+          "连续分配",
+          "PagedAttention"
+        ],
+        "ROWS": [
+          [
+            "显存碎片率",
+            "37%",
+            "近 0",
+            true
+          ],
+          [
+            "吞吐",
+            "1.0×",
+            "5.2×"
+          ],
+          [
+            "批大小上限",
+            "受碎片卡死",
+            "按块扩展"
+          ]
+        ],
+        "NOTE": "碎片不是显存不够，是分法不对",
+        "DURATION": 7.0,
+        "BACKGROUND": ""
+      }
+    },
+    {
+      "id": "land-chart",
+      "name": "横屏趋势卡 · 折线生长",
+      "file": "land-chart.html",
+      "note": "SVG 折线 dashoffset 画线生长 + 渐变面积同步揭示 + 数据点 spring 弹出 + 尾点琥珀光环 + 右侧结论栏（数字卷动 + Δ 徽标）。 4K 逐帧截屏稳定性约定：不用噪点层/大面积发光层，动效元素一律 will-change 提升。",
+      "defaults": {
+        "KICKER": "版本演进",
+        "META": "vLLM SOSP 2023 · 论文 Fig.8",
+        "TITLE": "五个版本，吞吐爬到 5.2×",
+        "HL": "5.2×",
+        "POINTS": [
+          1.0,
+          1.8,
+          2.6,
+          3.9,
+          5.2
+        ],
+        "XLABELS": [
+          "v0.1",
+          "v0.2",
+          "v0.3",
+          "v0.4",
+          "v0.5"
+        ],
+        "UNIT": "相对吞吐 ×",
+        "YMAX": 6,
+        "DEC": 1,
+        "CONTAG": "结论",
+        "CONNUM": 5.2,
+        "CONDEC": 1,
+        "CONSUF": "×",
+        "DELTA": "+420%",
+        "DLABEL": "v0.1 → v0.5 相对基线",
+        "CONFOOT": "同一份模型 · <b>显存分页</b>是唯一变量",
+        "DURATION": 6.5
+      }
+    },
+    {
+      "id": "land-split",
+      "name": "横屏主侧栏 · 环形命中率",
+      "file": "land-split.html",
+      "note": "左：环形进度扫角 + 巨数同步卷动 + 端点跟随圆周；右：三行场景卡（图标画线生长 + 侧滑入场 + chevron）。 4K 逐帧截屏稳定性约定：不用噪点层/大面积发光层，动效元素一律 will-change 提升。",
+      "defaults": {
+        "KICKER": "前缀复用",
+        "META": "vLLM prefix caching",
+        "TITLE": "重复的 token，只算一次",
+        "HL": "只算一次",
+        "VALUE": 70,
+        "DEC": 0,
+        "UNIT": "%",
+        "LABEL": "前缀缓存命中率",
+        "SUBMETA": "同一份前缀只计算一次，后续请求直接复用",
+        "ITEMS": [
+          [
+            "系统提示词",
+            "同一份只算一次"
+          ],
+          [
+            "多轮对话",
+            "历史轮次直接复用"
+          ],
+          [
+            "共享文档",
+            "多请求共享块"
+          ]
+        ],
+        "NOTE": "命中率 60–80% 为官方口径，样片取 70%",
+        "DURATION": 7.0,
+        "BACKGROUND": ""
+      }
+    },
+    {
+      "id": "land-diagram",
+      "name": "横屏链路图 · 管道流",
+      "file": "land-diagram.html",
+      "note": "单张玻璃画布四格（竖分隔线分格）：图标画线 + 角标弹入 + 块条生长 + 跨缝箭头 + 边标签悬浮 + 琥珀流动点 + 终点强调格（渐变反白 + 呼吸环）。 4K 逐帧截屏稳定性约定：不用噪点层/大面积发光层，动效元素一律 will-change 提升。",
+      "defaults": {
+        "KICKER": "执行链路",
+        "META": "vLLM PagedAttention",
+        "TITLE": "一次请求的 KV 之旅",
+        "HL": "KV",
+        "NODES": [
+          [
+            "请求",
+            "prompt 切块",
+            ""
+          ],
+          [
+            "BlockTable",
+            "逻辑块→物理块",
+            "页表"
+          ],
+          [
+            "PagedAttention",
+            "按块取 KV",
+            "核心"
+          ],
+          [
+            "GPU",
+            "显存零碎片",
+            "终点"
+          ]
+        ],
+        "EDGES": [
+          "切",
+          "复用",
+          "零碎片"
+        ],
+        "NOTE": "像操作系统管内存一样管 KV 缓存",
+        "DURATION": 7.5
+      }
+    },
+    {
+      "id": "land-donut",
+      "name": "横屏占比卡 · 环形扫角",
+      "file": "land-donut.html",
+      "note": "SVG donut 分段 dasharray 扫角（段间白隙）+ 中心总数同步卷动 + 图例行（色点弹入 + 占比条生长）+ 末段琥珀警示（标注弹出 + 引导线甩出）。 4K 逐帧截屏稳定性约定：不用噪点层/大面积发光层，动效元素一律 will-change 提升。",
+      "defaults": {
+        "KICKER": "显存构成",
+        "META": "100 GiB 单卡 · 样片口径",
+        "TITLE": "碎片 9%，就是白扔的显存",
+        "HL": "9%",
+        "ITEMS": [
+          [
+            "模型权重",
+            38
+          ],
+          [
+            "KV 缓存",
+            31
+          ],
+          [
+            "激活值",
+            22
+          ],
+          [
+            "碎片浪费",
+            9
+          ]
+        ],
+        "CENTER": [
+          "100",
+          "GiB 显存"
+        ],
+        "CLABEL": "GiB 显存",
+        "CALLOUT": "白扔 ≈ 9 GiB",
+        "NOTE": "碎片 9% 在高并发下被放大",
+        "DURATION": 6.5
+      }
+    },
+    {
+      "id": "land-iconcallout",
+      "name": "横屏步骤卡 · 三步落地",
+      "file": "land-iconcallout.html",
+      "note": "单张玻璃卡三列（竖分隔线）：STEP 徽标弹入 + 图标画线生长 + 底部微标签 + 卡下步骤进度条。图标：gear/chip/clock/db/bolt/shield。 4K 逐帧截屏稳定性约定：不用噪点层/大面积发光层，动效元素一律 will-change 提升。",
+      "defaults": {
+        "KICKER": "落地清单",
+        "META": "vLLM prefix caching",
+        "TITLE": "三步落地",
+        "HL": "三步",
+        "SUBTITLE": "按 01→03 顺序做，别跳步",
+        "ITEMS": [
+          [
+            "gear",
+            "升级 vLLM",
+            "0.2 起内置分页",
+            "PAGED ATTN"
+          ],
+          [
+            "chip",
+            "开 prefix cache",
+            "重复前缀复用",
+            "KV REUSE"
+          ],
+          [
+            "clock",
+            "盯碎片率",
+            "面板看 block 利用",
+            "GPU CACHE"
+          ]
+        ],
+        "DURATION": 7.0,
+        "BACKGROUND": ""
+      }
+    },
+    {
+      "id": "land-kpi",
+      "name": "横屏指标盘 · 三卡 KPI",
+      "file": "land-kpi.html",
+      "note": "单张玻璃指标盘三栏（竖分隔线，核心栏底色强调）：指标名刻度杠 + 巨数 tabular 卷动 + 涨跌徽标 spring 弹入 + 注脚数据口径。 4K 逐帧截屏稳定性约定：不用噪点层/大面积发光层，动效元素一律 will-change 提升。",
+      "defaults": {
+        "KICKER": "上线结果",
+        "META": "样片数据 · 口径见注脚",
+        "TITLE": "上线之后，三项指标同时变好",
+        "HL": "同时变好",
+        "ITEMS": [
+          [
+            "P99 尾延迟",
+            "38",
+            "ms",
+            "-12%",
+            true
+          ],
+          [
+            "吞吐",
+            "5.2",
+            "×",
+            "+420%",
+            true
+          ],
+          [
+            "峰值显存",
+            "61",
+            "GiB",
+            "-9%",
+            true
+          ]
+        ],
+        "NOTE": "P99 / 峰值显存为演示占位数据；吞吐 5.2× 来自 vLLM 论文 Fig.8",
+        "DURATION": 8.5,
+        "BACKGROUND": ""
+      }
+    }
+  ]
 }

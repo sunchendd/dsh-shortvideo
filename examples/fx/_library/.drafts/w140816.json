@@ -1,0 +1,160 @@
+{
+ "id": "w140816",
+ "mode": "sentence",
+ "orientation": "landscape",
+ "res": {
+  "w": 1920,
+  "h": 1080
+ },
+ "name": "",
+ "shots": [
+  {
+   "i": 0,
+   "text": "16小时不吃饭，反而更瘦？",
+   "note": "模板 land-hook · ",
+   "dur": 6.0,
+   "html": "shot-0.html",
+   "state": "ready",
+   "template": "land-hook",
+   "params": {
+    "KICKER": "间歇性断食科普",
+    "TITLE": "16小时不吃饭，反而更瘦？",
+    "SUB": "关键不是饿，是胰岛素降下来了",
+    "BIGNUM": 16,
+    "BIGDEC": 0,
+    "BIGUNIT": "小时",
+    "BIGLABEL": "断食窗口",
+    "BIGTAG": "16:8",
+    "DELTATAG": "胰岛素下降65%",
+    "BAR1": "进食期胰岛素",
+    "BAR2": "断食16小时",
+    "V1": 100,
+    "V2": 35,
+    "FRAC1": 100,
+    "FRAC2": 35,
+    "CHIPS": [
+     "不挨饿节食",
+     "激素换挡",
+     "燃脂窗口"
+    ],
+    "FOOTA": "进食期：胰岛素高，脂肪被储存",
+    "FOOTB": "断食期：胰岛素低，脂肪被动员",
+    "HL": "反而更瘦",
+    "META": "横屏科普 · 系列01",
+    "SRCTAG": "来源：NEJM 2019 综述",
+    "BACKGROUND": "深空蓝渐变",
+    "DURATION": 6.0
+   }
+  },
+  {
+   "i": 1,
+   "text": "断食16小时，脂肪供能占比大涨",
+   "note": "模板 land-chart · ",
+   "dur": 6.0,
+   "html": "shot-1.html",
+   "state": "ready",
+   "template": "land-chart",
+   "params": {
+    "KICKER": "代谢切换",
+    "TITLE": "断食越久，烧脂越多",
+    "DLABEL": "脂肪供能占比",
+    "UNIT": "%",
+    "XLABELS": [
+     "0h",
+     "6h",
+     "12h",
+     "16h",
+     "20h",
+     "24h"
+    ],
+    "POINTS": [
+     40,
+     42,
+     50,
+     62,
+     70,
+     75
+    ],
+    "YMAX": 80,
+    "DEC": 0,
+    "CONNUM": 62,
+    "CONDEC": 0,
+    "CONSUF": "%",
+    "DELTA": 22,
+    "CONTAG": "燃脂上升",
+    "CONFOOT": "16小时起，脂肪成为主要燃料",
+    "HL": "16小时",
+    "META": "静息状态示意曲线",
+    "DURATION": 6.0
+   }
+  },
+  {
+   "i": 2,
+   "text": "胰岛素降下来，燃脂开关才打开",
+   "note": "模板 land-table · ",
+   "dur": 6.0,
+   "html": "shot-2.html",
+   "state": "ready",
+   "template": "land-table",
+   "params": {
+    "KICKER": "激素视角",
+    "TITLE": "断食16小时，身体发生了什么",
+    "HEAD": [
+     "指标",
+     "进食期",
+     "断食16小时"
+    ],
+    "ROWS": [
+     [
+      "胰岛素水平",
+      "高",
+      "下降约65%",
+      1
+     ],
+     [
+      "糖原储备",
+      "满仓",
+      "接近耗尽",
+      1
+     ],
+     [
+      "脂肪分解",
+      "被抑制",
+      "显著增强",
+      1
+     ],
+     [
+      "生长激素",
+      "基线",
+      "明显升高",
+      0
+     ]
+    ],
+    "NOTE": "激素换挡：从存脂模式切到燃脂模式",
+    "HL": "脂肪分解",
+    "META": "示意数据 · 单次断食",
+    "BACKGROUND": "深空蓝渐变",
+    "DURATION": 6.0
+   }
+  }
+ ],
+ "created": "2026-12-01 14:08:16",
+ "goal": "为什么间歇性断食真的能减脂",
+ "updated": "2026-12-01 14:11:19",
+ "media": {
+  "id": "m356",
+  "name": "为什么间歇性断食真的能减脂.mp4",
+  "ext": ".mp4",
+  "size": 1355253,
+  "at": "2026-12-01 14:11:19",
+  "dur": 18.1,
+  "w": 1920,
+  "h": 1080,
+  "fps": 30.0,
+  "has_audio": false,
+  "codec": "h264",
+  "made_by": "wizard",
+  "goal": "为什么间歇性断食真的能减脂",
+  "draft": "w140816"
+ }
+}

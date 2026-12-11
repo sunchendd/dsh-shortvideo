@@ -38,6 +38,7 @@ import urllib.request  # 显式导入：LLM 桥/链接抓取直接用 urllib.req
                        # 不能赌别的模块恰好替我们注册过它（实测在纯进程里会 AttributeError）
 
 import preview_render as PV
+import t2v  # AI 文生视频（RunComfy CLI 桥）：路由分发见 do_GET/do_POST 的 /api/t2v/*
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 def _find_root(start):
@@ -824,13 +825,31 @@ def _run_stage(slug, stage, opts=None, jid=None):
         ok = r1.returncode == 0 and r2.returncode == 0
         return ok, ((r1.stdout or "") + (r1.stderr or "") + (r2.stderr or ""))[-1500:]
     if stage == "qa":
-        r = subprocess.run(["./verify.sh", slug], cwd=REPO, capture_output=True,
-                           text=True, timeout=3600)
-        out = (r.stdout or "") + (r.stderr or "")
-        json.dump({"ok": r.returncode == 0, "at": time.strftime("%Y-%m-%d %H:%M:%S"),
-                   "tail": out[-1200:]}, open(os.path.join(d, ".qa.json"), "w", encoding="utf-8"),
+        # 单条口径判定（findings #5）：verify.sh 的横比门（响度/封面可读性/发布可行性）
+        # 永远扫全库，别的项目的存量红会把这条无辜卡死。单条 GO = 总检 checklist --only
+        # + publishcheck --content + hookaudit 前三秒；横比结果只附在日志尾部供人参考。
+        checks = [
+            ("总检", [PY, os.path.join(TOOLS, "checklist.py"), "--dir", EX, "--only", slug]),
+            ("发布可行性", [PY, os.path.join(TOOLS, "publishcheck.py"), "--content", content]),
+        ]
+        if os.path.exists(mp4):
+            checks.append(("前3秒留人", [PY, os.path.join(TOOLS, "hookaudit.py"), "--video", mp4]))
+        ok_all, out = True, []
+        for name, cmd in checks:
+            r = subprocess.run(cmd, cwd=REPO, capture_output=True, text=True, timeout=1800)
+            out.append(f"—— {name} {'✅' if r.returncode == 0 else '❌'} ——")
+            out.append(((r.stdout or "") + (r.stderr or "")).strip()[-800:])
+            ok_all = ok_all and r.returncode == 0
+        # 全库横比只看不判（人工参考）：
+        r2 = subprocess.run([PY, os.path.join(TOOLS, "loudaudit.py"), "--dir", EX],
+                            cwd=REPO, capture_output=True, text=True, timeout=1200)
+        out.append("—— 全库横比（参考，不计入本条判定）——")
+        out.append(((r2.stdout or "") + (r2.stderr or "")).strip()[-400:])
+        tail = "\n".join(out)[-1500:]
+        json.dump({"ok": ok_all, "at": time.strftime("%Y-%m-%d %H:%M:%S"),
+                   "tail": tail[-1200:]}, open(os.path.join(d, ".qa.json"), "w", encoding="utf-8"),
                   ensure_ascii=False, indent=2)
-        return r.returncode == 0, out[-1500:]
+        return ok_all, tail
     if stage == "deliver":
         # publishcheck 的 --dir 是"父目录"口径，传单条目录会得到 0 条；
         # 用 --content 才是单条检查（实测 --dir 单条目录输出「0/0 条可直接发」）。
@@ -928,6 +947,8 @@ def _start_job(kind, slug, extra=None):
                                          ex.get("preset") or "xhs")
             elif kind == "wizard_render":
                 ok, tail = _wizard_render_job(jid, extra or {})
+            elif kind == "wizard_auto":
+                ok, tail = _wizard_auto_job(jid, extra or {})
             else:
                 ok, tail = _rerender_covers(slug, (extra or {}).get("theme"))
             with _JOBS_LOCK:
@@ -937,6 +958,10 @@ def _start_job(kind, slug, extra=None):
                 _JOBS[jid].update(status="done" if ok else "fail",
                                   log=(cur + extra_lines)[-400:],
                                   elapsed=round(time.time() - _JOBS[jid]["started"], 1))
+        except SystemExit as e:  # 渲染器/工序的失败习惯用 SystemExit 报人话；
+            # 它不是 Exception——不接住就勒死任务线程，任务永远停在 running
+            with _JOBS_LOCK:
+                _JOBS[jid].update(status="fail", log=[str(e) or "任务失败"])
         except Exception as e:  # noqa: BLE001
             with _JOBS_LOCK:
                 _JOBS[jid].update(status="fail", log=[f"{type(e).__name__}: {e}"])
@@ -1020,65 +1045,6 @@ def _safe_name(name):
     return re.sub(r'[\\/:*?"<>|\r\n]', "_", base)
 
 
-def _unique_media_name(name):
-    """同名素材自动加序号（Kimi.mp4 → Kimi 2.mp4）：上传 / 重命名 / 向导出片
-    共用，杜绝"同名文件静默重复入库"（测试中三次观察到 3 份同名素材）。"""
-    name = _safe_name(name).strip() or "素材"
-    root, ext = os.path.splitext(name)
-    existing = {m.get("name") for m in _media_all()}
-    if name not in existing:
-        return name
-    n = 2
-    while f"{root} {n}{ext}" in existing:
-        n += 1
-    return f"{root} {n}{ext}"
-
-
-def _media_delete_files(mid):
-    """删素材本体 + 元数据 + 缩略图缓存。时间线引用由调用方过滤。"""
-    fp = _media_path(mid)
-    if not fp:
-        return False
-    os.unlink(fp)
-    meta = os.path.join(MEDIA_FILES, mid + ".json")
-    if os.path.exists(meta):
-        os.unlink(meta)
-    for f in os.listdir(MEDIA_THUMBS):
-        if f.startswith(mid + "_"):
-            try:
-                os.unlink(os.path.join(MEDIA_THUMBS, f))
-            except OSError:
-                pass
-    return True
-
-
-def _style_fx_colors(style):
-    """风格解析结果 → fx 模板颜色参数（BG/INK/ACCENT/AMBER/DIM/LINE/CELLBG）。
-    视频里浅底刺眼（用户"白花花"反馈）：浅色主题一律压成深底，取色板里的
-    强调/正文/点缀做信号色。无 style 或无色板时返回 None（用模板自带默认）。"""
-    if not isinstance(style, dict) or not (style.get("palette") or []):
-        return None
-    pal = [str(c) for c in (style.get("palette") or [])[:5] if re.match(r"^#[0-9a-fA-F]{6}$", str(c))]
-    while len(pal) < 4:
-        pal.append("#3DE8FF")
-    def _lum(h):
-        h = h.lstrip("#")
-        r, g, b = (int(h[i:i + 2], 16) for i in (0, 2, 4))
-        return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255
-    bg, accent, ink, amber = pal[0], pal[1], pal[2], pal[3]
-    if _lum(bg) > 0.55:                       # 浅底 → 压成深底，浅底原色转亮字
-        bg, ink = "#0A0E1A", pal[0]
-    return {"BG": bg, "INK": ink, "ACCENT": accent, "AMBER": amber,
-            "DIM": "#7E8FAC", "LINE": "#D6E0F014", "CELLBG": "#3DE8FF14"}
-
-
-def _media_fingerprint(m):
-    """重复素材指纹：体积 + 时长(2 位小数) + 分辨率。同一文件多次上传必然全同；
-    不同素材四元全同的概率可忽略（够用且零成本——算内容哈希要遍历大文件）。"""
-    return (m.get("size"), round(float(m.get("dur") or 0), 2),
-            m.get("w"), m.get("h"))
-
-
 def _media_register(src, orig_name):
     """把一个本地视频收进素材池，返回它的 meta。复制（不动原文件）。"""
     ext = os.path.splitext(orig_name)[1].lower() or ".mp4"
@@ -1089,7 +1055,7 @@ def _media_register(src, orig_name):
         mid = f"m{_MEDIA_SEQ[0]}"
     dst = os.path.join(MEDIA_FILES, mid + ext)
     shutil.copy2(src, dst)
-    meta = {"id": mid, "name": _unique_media_name(orig_name), "ext": ext,
+    meta = {"id": mid, "name": _safe_name(orig_name), "ext": ext,
             "size": os.path.getsize(dst), "at": time.strftime("%Y-%m-%d %H:%M:%S")}
     try:
         meta.update(_probe_video(dst))
@@ -1114,6 +1080,10 @@ def _media_all():
         m["path"] = os.path.join(MEDIA_FILES, f"{m.get('id')}{m.get('ext') or '.mp4'}")
         m.setdefault("folder", "")  # 旧素材没有该字段：补空 = 未分类
     return out
+
+
+# AI 文生视频：注入素材池根路径与注册函数（完成后的成片自动进素材库），并启动任务轮询线程。
+t2v.configure(MEDIA, _media_register)
 
 
 # ---------------------------------------------------------------- 文件夹（嵌套）
@@ -1200,14 +1170,10 @@ def _proj_list():
 
 def _tl_save(clips, name=None):
     """落盘活动时间线。每次保存都镜像一份工程副本并写历史快照——
-    服务端撤销就靠这串快照（保留 40 份，和剪辑台的 history 同思路）。
-    内容与当前完全相同的保存（无效 fIn=0、去抖掉的开/关对等）**不写快照**：
-    否则相邻重复快照会让一次 ⌘Z 撤销落空（用户要按两次才见效）。"""
+    服务端撤销就靠这串快照（保留 40 份，和剪辑台的 history 同思路）。"""
     with _TL_LOCK:
         cur = _tl_load()
         nm = _safe_name(name or cur.get("name") or "工作台").rstrip(".") or "工作台"
-        same_clips = (json.dumps(clips, ensure_ascii=False, sort_keys=True) ==
-                      json.dumps(cur.get("clips") or [], ensure_ascii=False, sort_keys=True))
         data = {"name": nm, "clips": clips, "rev": int(cur.get("rev") or 0) + 1,
                 "at": time.strftime("%Y-%m-%d %H:%M:%S")}
         json.dump(data, open(MEDIA_TL, "w", encoding="utf-8"),
@@ -1215,8 +1181,6 @@ def _tl_save(clips, name=None):
         try:
             json.dump(data, open(_proj_path(nm), "w", encoding="utf-8"),
                       ensure_ascii=False, indent=1)
-            if same_clips:
-                return data        # 无变化：不消耗历史快照
             hdir = os.path.join(MEDIA_HISTORY, nm)
             os.makedirs(hdir, exist_ok=True)
             hp = os.path.join(hdir, f"r{data['rev']:06d}.json")
@@ -1248,13 +1212,10 @@ def _tl_switch(name):
 
 
 def _tl_undo():
-    """回到上一个**与当前不同**的历史快照（服务端撤销；重做仍只在前端）。
-    跳过与当前内容相同的快照——产生当前状态的保存自己也有快照，
-    不跳过的话一次 ⌘Z 会落在相同状态上（按了没反应）。"""
+    """回到上一个历史快照（服务端撤销；重做仍只在前端）。"""
     with _TL_LOCK:
         cur = _tl_load()
         rev = int(cur.get("rev") or 0)
-        cur_sig = json.dumps(cur.get("clips") or [], ensure_ascii=False, sort_keys=True)
         hdir = os.path.join(MEDIA_HISTORY, _proj_name(cur))
         if not os.path.isdir(hdir):
             return None
@@ -1266,12 +1227,8 @@ def _tl_undo():
         if not prevs:
             return None
         prevs.sort(reverse=True)
-        for _, f in prevs:
-            data = json.load(open(os.path.join(hdir, f), encoding="utf-8"))
-            if json.dumps(data.get("clips") or [], ensure_ascii=False,
-                          sort_keys=True) != cur_sig:
-                return _tl_save(data.get("clips") or [], cur.get("name"))
-        return None
+        data = json.load(open(os.path.join(hdir, prevs[0][1]), encoding="utf-8"))
+        return _tl_save(data.get("clips") or [], cur.get("name"))
 
 
 def _import_paths(paths, scan_dirs):
@@ -1510,8 +1467,9 @@ def _fx_extract_html(text):
     return s
 
 
-def _llm_complete(sys_prompt, user_prompt, timeout=90, max_tokens=6000):
-    """通用 LLM 调用（复用 _llm_cfg 的配置链），返回文本；未配置/失败抛异常。"""
+def _llm_complete(sys_prompt, user_prompt, timeout=90, max_tokens=6000, model=None):
+    """通用 LLM 调用（复用 _llm_cfg 的配置链），返回文本；未配置/失败抛异常。
+    model 可临时换模型（如剧本修复第二轮从 flash 升级到 glm-5.3）。"""
     cfg = _llm_cfg()
     if not cfg:
         raise RuntimeError("LLM 未配置：设 SV_LLM_BASE_URL/SV_LLM_API_KEY/SV_LLM_MODEL，"
@@ -1519,7 +1477,7 @@ def _llm_complete(sys_prompt, user_prompt, timeout=90, max_tokens=6000):
     base = cfg["base_url"].rstrip("/")
     url = base + ("/chat/completions" if re.search(r"/v\d+[a-z]*$", base)
                   else "/v1/chat/completions")
-    payload = {"model": cfg.get("model") or "default", "temperature": 0.4,
+    payload = {"model": model or cfg.get("model") or "default", "temperature": 0.4,
                "max_tokens": max_tokens,
                "messages": [{"role": "system", "content": sys_prompt},
                             {"role": "user", "content": user_prompt}]}
@@ -1715,13 +1673,41 @@ def _material_render(body):
 # 每一步的产物都落在草稿目录（examples/fx/_library/.drafts/），关页回来接着做。
 # 分时复用：前端主区域同一时刻只显示一个阶段，这里只管状态机。
 
-_WIZ_SYS = """你是短视频分镜编剧。根据用户目标写一条竖屏科普素材的分镜脚本。
-输出 JSON 数组，2~4 个元素，每个元素形如：
-  {"text": "画面主文案，中文，不超过18字", "note": "画面怎么动，一句话，给动效生成器看", "dur": 4}
+_WIZ_SYS = """你是短视频分镜编剧。根据用户目标写一条科普素材的分镜脚本。
+输出 JSON 数组，3~6 个元素，每个元素二选一：
+
+A. 选模板（优先！）：
+  {"template": "land-hook", "text": "画面主文案，中文，不超过18字", "dur": 5,
+   "params": {<该模板的参数，值必须是真实内容，不要占位符；数值参数给纯数字，不要带 % / × / 单位>}}
+B. 自由动效（模板确实不适合时才用）：
+  {"text": "画面主文案，中文，不超过18字", "note": "画面怎么动，一句话", "dur": 5}
+
+可用模板目录（params 键名必须一字不差；数组参数给同长度数组）：
+{{LAND_CATALOG}}
+
 要求：
+- 第 1 镜钩子优先 land-hook；中间讲数据/对比用 land-chart / land-kpi / land-table /
+  land-donut / land-split；收尾用 land-iconcallout 或 land-kpi
 - 第 1 镜是钩子（问句 / 反常识 / 大数字），最后一镜落结论或行动点
-- 每镜 dur 取 2~6 秒，全部加起来不超过 15 秒
+- 每镜 dur 取 2~8 秒，全部加起来目标 20~30 秒——把内容讲透，不要偷工减料；
+  模板镜头 text 也要给（用作镜本与字幕）
 - 只输出 JSON 数组，不要解释，不要把数组包进对象"""
+
+
+def _land_catalog_text():
+    """land-* 模板目录（给 LLM 的参数表）：id / note / params 键与示例值。"""
+    try:
+        from shortvideo.htmlfx import list_templates
+        tpls = [t for t in list_templates() if str(t.get("id") or "").startswith("land-")]
+    except Exception:
+        return "（模板目录加载失败，请全部使用 B 形式）"
+    if not tpls:
+        return "（暂无模板，请全部使用 B 形式）"
+    out = []
+    for t in tpls:
+        keys = sorted((t.get("defaults") or {}).keys())
+        out.append(f"- {t['id']}：{(t.get('note') or '')[:80]}｜params 键：{', '.join(keys)}")
+    return "\n".join(out)
 
 
 # 向导画幅 × 分辨率：竖屏/横屏各三档，渲染管线按 res 出帧与编码
@@ -1802,7 +1788,6 @@ def _wizard_view(d):
     return {
         "id": d["id"], "mode": d.get("mode"), "goal": d.get("goal"),
         "url": d.get("url"), "link_title": d.get("link_title"),
-        "link_len": len(d.get("link_text") or ""),
         "orientation": d.get("orientation"), "name": d.get("name"),
         "shots": [{"i": s["i"], "text": s.get("text"), "dur": s.get("dur"),
                    "note": s.get("note"),
@@ -1842,51 +1827,92 @@ def _fetch_page_text(url, cap=6000):
     return title, text[:cap]
 
 
-def _wizard_script_shots(d):
-    """LLM 依目标（+链接正文）出分镜；LLM 不可用时退到确定性三段式兜底，
-    保证「一句话」零配置也能出片（产品承诺：规则模式一样能用）。"""
+def _wizard_script_shots(d, log=None):
+    """LLM 依目标（+链接正文）出分镜；未配置/解析失败都抛异常，前端如实显示。
+    预算策略（2026-12-01，用户拍板 glm-5.3-flash 额度充足）：token 拉满 16384、
+    超时放宽 240s；JSON 毛刺最多修两轮，第二轮升级 glm-5.3 强模型。"""
+    def say(msg):
+        try:
+            (log or (lambda _m: None))(msg)
+        except Exception:  # noqa: BLE001
+            pass
+
     src = d.get("goal") or ""
     if d.get("link_title"):
         src = f"标题：{d['link_title']}\n内容摘录：{(d.get('link_text') or '')[:2500]}"
     rw, rh = _wizard_dims(d)
     orient = "竖屏" if d.get("orientation") == "portrait" else "横屏"
-    user = f"目标：{src}\n画幅：{orient} {rw}×{rh}。"
+    user = f"目标：{src}\n画幅：{orient} {rw}×{rh}。\n模板目录：\n{_land_catalog_text()}"
     style = d.get("style") or {}
     if style.get("prompt"):
         user += f"\n风格基调（分镜的画面描述要遵守）：{style['prompt']}"
+
+    def _parse_array(text):
+        m = re.search(r"\[.*\]", text, re.S)
+        return json.loads(m.group(0)) if m else json.loads(text)
+
+    raw = _llm_complete(_WIZ_SYS, user, timeout=240, max_tokens=16384)
     try:
-        raw = _llm_complete(_WIZ_SYS, user, timeout=90, max_tokens=1500)
-        m = re.search(r"\[.*\]", raw, re.S)
-        arr = json.loads(m.group(0)) if m else json.loads(raw)
-        if not isinstance(arr, list):
-            raise ValueError("模型输出不是分镜数组（点「换剧本」再来一版）")
-        fallback = False
-    except RuntimeError:
-        fallback = True          # LLM 未配置/调用失败 → 规则兜底
-    if fallback:
-        core = re.split(r"[？?。,，：:]", src)[0].strip()[:32] or src[:32]
-        plan = [(src[:40], 4.0), (f"关键点：{core}", 4.0), (f"记住：{core}", 4.0)]
-        shots, total = [], 0.0
-        for text, dur in plan:
-            shots.append({"i": len(shots), "text": text,
-                          "note": "规则兜底：未配 LLM 的确定性三段式，文案可手改",
-                          "dur": dur, "html": None, "state": "none"})
-            total += dur
-        return shots
+        arr = _parse_array(raw)
+    except json.JSONDecodeError as e:
+        # 推理系模型（glm-5.x flash）偶发长 JSON 语法毛刺：最多修两轮，绝不硬渲。
+        arr = None
+        for attempt, fix_model in enumerate(("glm-5.3-flash", "glm-5.3"), 1):
+            say(f"剧本 JSON 有毛刺（{e.msg}），第 {attempt} 次修复"
+                + ("（升级 glm-5.3）…" if fix_model != "glm-5.3-flash" else "…"))
+            try:
+                repair = _llm_complete(
+                    "你只输出 JSON。把用户给的 JSON 修复成合法 JSON 数组后原样输出，"
+                    "不要任何解释、注释或代码围栏。",
+                    f"修复这段 JSON 数组（语法错误：{e.msg}，行 {e.lineno} 列 {e.colno}）：\n{raw[:8000]}",
+                    timeout=240, max_tokens=16384, model=fix_model)
+                arr = _parse_array(repair)
+                break
+            except json.JSONDecodeError as e2:
+                e = e2  # 下一轮拿最新错误位置继续修
+        if arr is None:
+            raise ValueError(f"剧本 JSON 修了两轮还是不合法（{e.msg}），换一句话或稍后再试")
+    if not isinstance(arr, list):
+        raise ValueError("模型输出不是分镜数组（点「换剧本」再来一版）")
     shots, total = [], 0.0
-    for it in arr[:4]:
+    try:
+        from shortvideo.htmlfx import list_templates as _lt
+        tpls = {str(t.get("id")): (t.get("defaults") or {}) for t in _lt()}
+    except Exception:
+        tpls = {}
+    for it in arr[:6]:
         if not isinstance(it, dict):
             continue
         text = str(it.get("text") or "").strip()[:40]
         if not text:
             continue
-        dur = max(2.0, min(float(it.get("dur") or 4), 6.0))
-        if total + dur > 16:
-            dur = max(2.0, 16 - total)
+        dur = max(2.0, min(float(it.get("dur") or 5), 8.0))
+        if total + dur > 30:
+            remaining = 30 - total
+            if remaining < 2:   # 30 秒预算用尽：后面的镜不收
+                break
+            dur = remaining
+        tpl = str(it.get("template") or "").strip()
+        params = {}
+        if tpl:
+            if tpl not in tpls:
+                continue            # 不认识的模板宁可不收，也不渲染成空白
+            defaults = tpls[tpl]
+            raw = it.get("params")
+            params = {k: v for k, v in (raw or {}).items() if k in defaults}
+            # 缺省参数用模板默认值补齐（gen_html 本来就会补，这里显式化便于排查）
+            for k, v in defaults.items():
+                params.setdefault(k, v)
+            params["DURATION"] = round(dur, 1)
         total += dur
-        shots.append({"i": len(shots), "text": text,
-                      "note": str(it.get("note") or "").strip()[:120],
-                      "dur": round(dur, 1), "html": None, "state": "none"})
+        shot = {"i": len(shots), "text": text,
+                "note": str(it.get("note") or "").strip()[:120],
+                "dur": round(dur, 1), "html": None, "state": "none"}
+        if tpl:
+            shot["template"] = tpl          # 模板镜头：gen 时走 gen_html，不走 LLM
+            shot["params"] = params
+            shot["note"] = f"模板 {tpl} · " + shot["note"]
+        shots.append(shot)
         if total >= 16:
             break
     if not shots:
@@ -1908,26 +1934,11 @@ def _wizard_shot_html(d, s):
     style = d.get("style") or {}
     if style.get("prompt"):
         user += f"\n视觉风格（必须遵守）：{style['prompt']}"
-    if style.get("palette"):
-        user += ("\n配色（背景/强调/正文/点缀，页面颜色必须原样使用这些 hex，"
-                 "不得自选浅色底）：" + ", ".join(style["palette"][:5]))
+    html = _fx_extract_html(_llm_complete(_FX_SYS_PROMPT, user))
     dd = os.path.join(_wizard_dir(), d["id"])
     os.makedirs(dd, exist_ok=True)
     fn = f"shot-{int(s['i'])}.html"
-    try:
-        html = _fx_extract_html(_llm_complete(_FX_SYS_PROMPT, user))
-        open(os.path.join(dd, fn), "w", encoding="utf-8").write(html)
-    except RuntimeError:
-        # LLM 不可用 → fx 模板兜底（零 LLM）：pixel-title 参数化出画面，
-        # 品牌相关参数全部中性化（模板对空占位会自动隐藏），只换主文案与时长
-        from shortvideo import htmlfx as _hfx
-        fb_params = {"TITLE": (s.get("text") or "")[:36], "SUB": "",
-                     "KICKER": "短视频", "META": "视频工作台 · 自动生成",
-                     "VERSION": "", "LOGOS": [], "CHIPS": [],
-                     "DURATION": float(s.get("dur") or 4)}
-        fb_params.update(_style_fx_colors(d.get("style")) or {})
-        _hfx.gen_html("pixel-title", fb_params, os.path.join(dd, fn))
-        s["note"] = ((s.get("note") or "") + "（模板兜底画面）").strip()[:120]
+    open(os.path.join(dd, fn), "w", encoding="utf-8").write(html)
     if not htmlfx.chrome_available():
         raise RuntimeError("找不到 Chrome/Chromium，无法截帧冒烟（可设 SV_CHROME）")
     cache = os.path.join(dd, ".frames")
@@ -1935,53 +1946,6 @@ def _wizard_shot_html(d, s):
     w, h = _wizard_dims(d)
     htmlfx.render_single(os.path.join(dd, fn), cache, 0.2, w, h)
     return fn
-
-
-def _wizard_score(did):
-    """剧本体检：阶段②就能打分，不必等成片——文案问题在最便宜的时刻暴露。
-
-    素材没有封面/成片，项目级维度（封面标题、deck 视觉、成片技术分）硬算
-    会把每条素材冤枉扣分，所以只把四个文案维度（钩子/节奏/信息密度/互动合规，
-    满分 70）归一到 0~100 作为「剧本分」；完整六维分一并列出做参考。
-    修复项原样透传（来自 docs/xhs-playbook.md 的阈值，可直接照着改词）。"""
-    d = _wizard_load(did)
-    shots_src = d.get("shots") or []
-    if not shots_src:
-        raise ValueError("草稿还没有分镜——先生成剧本再评分")
-    shots = []
-    for s in shots_src:
-        i = int(s.get("i") or 0)
-        shots.append({"id": "hook" if i == 0 else f"s{i}",
-                      "narration": str(s.get("text") or ""),
-                      "min_dur": float(s.get("dur") or 4.0)})
-    goal = str(d.get("goal") or d.get("link_title") or "")
-    cfg = {"shots": shots,
-           "publish_title": (goal[:22] if goal else "工作台素材"),
-           "cover": {"headline": [goal[:6] or "素材"], "highlight": [],
-                     "sub": "", "tags": [], "cta": ""},
-           "transition": {"type": "fade"},
-           "disclosure": "AI 生成素材",
-           "deck": {s["id"]: {"kind": "fx"} for s in shots}}
-    import score as _score
-    fns = (("钩子", _score.score_hook), ("节奏", _score.score_rhythm),
-           ("信息密度", _score.score_info), ("互动合规", _score.score_engage))
-    rows = []
-    def _miss(dim, _got, _mx, msg):
-        rows.append({"dim": dim, "msg": msg, "pass": False})
-    def _good(dim, msg):
-        rows.append({"dim": dim, "msg": msg, "pass": True})
-    got = mx = 0.0
-    for dim, fn in fns:
-        g, m = fn(cfg, shots, _miss, _good)
-        got += g
-        mx += m
-    script_score = round(got / max(1.0, mx) * 100, 1)
-    grade = next(g for s, g in _score.GRADE if script_score >= s)
-    full = _score.run(cfg)
-    return {"script_score": script_score, "grade": grade,
-            "score_all": full["score"],
-            "rows": rows,
-            "dims_missing": ["视觉（deck 多样性）", "封面标题", "成片技术分"]}
 
 
 def _wizard_start(body):
@@ -2015,9 +1979,6 @@ def _wizard_start(body):
         params = body.get("params") or {}
         d["goal"] = str(body.get("goal") or params.get("TITLE") or tpl).strip()[:200]
         d["template"] = tpl          # 存下模板与参数：镜本改动后 ↻ 直接按参数重建，不依赖 LLM
-        style_colors = _style_fx_colors(body.get("style"))
-        if style_colors:
-            params.update(style_colors)   # 主题一致性优先：色板覆盖表单里的颜色项
         d["params"] = params
         dd = os.path.join(_wizard_dir(), d["id"])
         os.makedirs(dd, exist_ok=True)
@@ -2084,11 +2045,11 @@ def _wizard_start(body):
     return d
 
 
-def _wizard_script(did):
+def _wizard_script(did, log=None):
     d = _wizard_load(did)
     if d.get("mode") == "template":
         raise ValueError("模板模式没有剧本——想换内容就改参数重新开始一条")
-    shots = _wizard_script_shots(d)
+    shots = _wizard_script_shots(d, log=log)
     dd = os.path.join(_wizard_dir(), d["id"])
     for s in (d.get("shots") or []):  # 换剧本 = 旧镜头画面作废
         if s.get("html"):
@@ -2130,6 +2091,15 @@ def _wizard_shot(did, body):
                 fn = f"shot-{int(s['i'])}.html"
                 htmlfx.gen_html(d.get("template") or "", d.get("params") or {},
                                 os.path.join(dd, fn))
+                s["html"] = fn
+            elif s.get("template"):
+                # 一句话模式的模板镜头：LLM 只填参数，页面由 land-* 模板生成
+                from shortvideo import htmlfx
+                dd = os.path.join(_wizard_dir(), d["id"])
+                fn = f"shot-{int(s['i'])}.html"
+                params = dict(s.get("params") or {})
+                params["DURATION"] = round(min(float(s.get("dur") or 5), 6.0), 1)
+                htmlfx.gen_html(s["template"], params, os.path.join(dd, fn))
                 s["html"] = fn
             else:
                 s["html"] = _wizard_shot_html(d, s)
@@ -2186,13 +2156,25 @@ def _wizard_render_job(jid, ex):
             fdir = os.path.join(work, f"s{k}")
             os.makedirs(fdir, exist_ok=True)
             hp = os.path.join(dd, s["html"])
-            # dpr=1：深色多层模板（辉光/clip-path/颗粒）在 dpr=2 的 2160×3840
-            # 软件光栅下会让 CDP captureScreenshot 挂起（实测逐段二分定位）；
-            # 输出本就是 1080×1920，dpr=1 细节已足够（观感即最终成片）。
-            htmlfx.render_frames(hp, fdir, w, h, fps,
-                                 t1=min(htmlfx.read_duration(hp),
-                                        float(s.get("dur") or 5)),
-                                 dpr=1, log=lambda _s: None)
+            try:
+                htmlfx.render_frames(hp, fdir, w, h, fps,
+                                     t1=min(htmlfx.read_duration(hp),
+                                            float(s.get("dur") or 5)),
+                                     dpr=2 if max(w, h) <= 1920 else 1, log=lambda _s: None)
+            except SystemExit as e:
+                # DOM 审计不通过时渲染器刻意不出帧（坏页直接停）。免费出片口径
+                # （relax_audit）：关掉该镜审计重渲一次——快素材优先"有画面"，
+                # 碰撞细节留给 sv 正式产线的 verify/qa 门禁；非审计类失败照旧上抛。
+                msg = str(e)
+                if ex.get("relax_audit") and "审计不通过" in msg:
+                    log(f"  第 {k} 镜审计有意见（{msg[msg.find('：') + 1:][:80]}…），关审计重渲")
+                    htmlfx.render_frames(hp, fdir, w, h, fps,
+                                         t1=min(htmlfx.read_duration(hp),
+                                                float(s.get("dur") or 5)),
+                                         dpr=2 if max(w, h) <= 1920 else 1,
+                                         log=lambda _s: None, audit=False)
+                else:
+                    raise
             seg = os.path.join(fdir, "seg.mp4")
             # dpr=2 超采样帧是物理 2× 分辨率：编码时缩回目标尺寸（否则成片 2160×3840）
             subprocess.run([ff, "-y", "-loglevel", "error",
@@ -2223,6 +2205,49 @@ def _wizard_render_job(jid, ex):
                       f"已进素材库，可下载或拖去粗剪台")
     finally:
         shutil.rmtree(work, ignore_errors=True)
+
+
+def _wizard_auto_job(jid, ex):
+    """免费出片一条龙（2026-11-30 极简工作台）：一句话 → LLM 分镜 → 逐镜画面
+    → 渲染成片，自动进素材池。全程本地渲染 + 既有 LLM 桥（智谱 coding plan /
+    任意 OpenAI 兼容端点），不经过任何按量付费的文生视频 API。
+    进度逐行写进 jid 的 log，前端 GET /api/job?id= 轮询。"""
+    def log(msg):
+        with _JOBS_LOCK:
+            if jid in _JOBS:
+                _JOBS[jid]["log"].append(str(msg))
+                if len(_JOBS[jid]["log"]) > 400:
+                    del _JOBS[jid]["log"][:-400]
+
+    goal = str(ex.get("goal") or "").strip()
+    if not goal:
+        return False, "goal 不能为空：一句话说清这条片子讲什么"
+    orientation = "landscape" if ex.get("orientation") == "landscape" else "portrait"
+    try:
+        log("① 写剧本（LLM）…")
+        d = _wizard_start({"mode": "sentence", "goal": goal,
+                           "orientation": orientation,
+                           "name": str(ex.get("name") or "")})
+        d = _wizard_script(d["id"], log=log)
+        shots = d.get("shots") or []
+        if not shots:
+            return False, "LLM 没有产出镜头——换一句话或换模型再试"
+        log(f"② 逐镜出画面（{len(shots)} 镜）…")
+        for i in range(len(shots)):
+            log(f"  画面 {i + 1}/{len(shots)}…")
+            _wizard_shot(d["id"], {"i": i, "gen": True})
+        log("③ 渲染成片…")
+        ok, tail = _wizard_render_job(jid, {"id": d["id"],
+                                            "name": str(ex.get("name") or "") or None,
+                                            "relax_audit": True})
+        return ok, (f"免费出片完成：" + (tail or "")) if ok else f"渲染失败：{tail}"
+    except RuntimeError as e:  # LLM 桥 / 校验类的人话错误
+        return False, str(e)
+    except SystemExit as e:  # htmlfx 审计/渲染失败走 SystemExit——str 即人话；
+        # 它不是 Exception，不接住就会把任务线程无声勒死，任务永远"running"
+        return False, str(e) or "渲染失败"
+    except Exception as e:  # noqa: BLE001  渲染链的任何意外都收成任务失败，不让线程死
+        return False, f"{type(e).__name__}: {e}"
 
 
 def _detect_silences(path, t0, t1, min_sil=0.5):
@@ -2591,15 +2616,17 @@ class Handler(BaseHTTPRequestHandler):
         if path in ("/", "/index.html"):
             # 分工路由：挂载头来自插件反代——/shortvideo（剪辑工作台）的根
             # 落到项目选择页；/videowork（视频工作台）的根和裸 8099 直连
-            # （无挂载头）都进素材中心，保持历史行为。
+            # （无挂载头）都进极简工作室。
             if self.headers.get("x-sv-prefix") == "/shortvideo":
                 self.send_response(302)
                 self.send_header("Location", "/app/")
                 self.send_header("Content-Length", "0")
                 self.end_headers()
                 return
-            # 入口即工作台：多视频上传 / 剪辑 / 导出 / 预览 / 自然语言（片库已移除）
-            return self._file(os.path.join(os.path.dirname(os.path.abspath(__file__)), "app", "media.html"))
+            # 入口即极简工作台（2026-11-30 改版）：agent 生产、人看片验收——
+            # 一句话生成 + 素材墙 + 详情验收。完整工作台（向导/时间线/文件夹）
+            # 退到手输 /app/media.html，代码与 API 原样保留给 agent。
+            return self._file(os.path.join(os.path.dirname(os.path.abspath(__file__)), "app", "studio.html"))
         if path in ("/app/media", "/app/media/"):
             # README/文档里写的是 /app/media/，实际页面在 /app/media.html——
             # 旧链接打过来直接 404 会让人以为功能没了，统一 302 收编。
@@ -2726,6 +2753,55 @@ class Handler(BaseHTTPRequestHandler):
             if os.path.exists(d):
                 return self._send(200, json.load(open(d, encoding="utf-8")))
             return self._send(200, _brief_from_content(slug))
+        if path == "/api/fxprogress":
+            # 看板用：fx 截帧进度（sv run 渲染时 build/fx/<shot>/ 的帧数会持续增长）。
+            # age = 最新一帧距现在的秒数：<30s 视为"正在截"，看板据此标绿。
+            slug = q.get("slug", [""])[0]
+            if not slug or "/" in slug or ".." in slug:
+                return self._send(400, {"error": "bad slug"})
+            root = os.path.join(OUT, slug, "build", "fx")
+            shots = {}
+            if os.path.isdir(root):
+                now = time.time()
+                for entry in sorted(os.listdir(root)):
+                    shot_dir = os.path.join(root, entry)
+                    if not os.path.isdir(shot_dir):
+                        continue
+                    frames = [f for f in os.listdir(shot_dir) if f.startswith("f_")]
+                    if not frames:
+                        continue
+                    try:
+                        age = round(now - os.path.getmtime(os.path.join(shot_dir, sorted(frames)[-1])), 1)
+                    except OSError:
+                        age = None
+                    shots[entry] = {"frames": len(frames), "age": age}
+            return self._send(200, {"slug": slug, "shots": shots})
+        if path == "/api/agentlog":
+            # 看板用：tail 某条工程的 agent.log（sv run 写）。GET 只读。
+            slug = q.get("slug", [""])[0]
+            if not slug or "/" in slug or ".." in slug:
+                return self._send(400, {"error": "bad slug"})
+            logp = os.path.join(OUT, slug, "agent.log")
+            if not os.path.exists(logp):
+                return self._send(200, {"slug": slug, "lines": [], "exists": False})
+            try:
+                want = max(10, min(int(q.get("lines", ["200"])[0]), 1000))
+            except ValueError:
+                want = 200
+            with open(logp, "r", encoding="utf-8", errors="replace") as f:
+                lines = f.readlines()[-want:]
+            return self._send(200, {"slug": slug, "exists": True,
+                                    "lines": [l.rstrip("\n") for l in lines]})
+        if path == "/api/report":
+            # 看板用：取 sv report 写的 report.md 原文（看板自行渲染）。
+            slug = q.get("slug", [""])[0]
+            if not slug or "/" in slug or ".." in slug:
+                return self._send(400, {"error": "bad slug"})
+            rp = os.path.join(OUT, slug, "report.md")
+            if not os.path.exists(rp):
+                return self._send(200, {"slug": slug, "exists": False, "markdown": ""})
+            return self._send(200, {"slug": slug, "exists": True,
+                                    "markdown": open(rp, encoding="utf-8", errors="replace").read()})
         if path == "/api/projects":
             rows = []
             for slug in _slug_list():
@@ -2766,18 +2842,6 @@ class Handler(BaseHTTPRequestHandler):
                     if mt > bt:
                         best, bt = f[:-len(".content.json")], mt
             return self._send(200, {"slug": best})
-        if path == "/api/media/duplicates":
-            # 重复素材检测：体积+时长+分辨率 指纹分组，同组即重复候选
-            groups = {}
-            for m in _media_all():
-                if m.get("probe_error"):
-                    continue
-                groups.setdefault(_media_fingerprint(m), []).append({
-                    "id": m["id"], "name": m.get("name"), "dur": m.get("dur"),
-                    "w": m.get("w"), "h": m.get("h"), "size": m.get("size"),
-                    "folder": m.get("folder") or ""})
-            dups = [g for g in groups.values() if len(g) > 1]
-            return self._send(200, {"groups": dups})
         if path == "/api/media/list":
             tl = _tl_load()
             cfg = _llm_cfg()
@@ -2926,9 +2990,18 @@ fetch("/api/projects").then(r => r.json()).then(d => {
             if not target.startswith(OUT + os.sep):
                 return self._send(403, {"error": "forbidden"})
             return self._file(target)
+        # ---- AI 文生视频（RunComfy）----
+        tv = t2v.handle_get(path, q)
+        if tv is not None:
+            return self._send(tv[0], tv[1])
         return self._send(404, {"error": "not found"})
 
     def do_POST(self):  # noqa: N802
+        # 只读看板模式（SV_VIEWER=1）：界面只许看，不许改——制作全部走
+        # DSH agent（文件+CLI）。物理闸比"界面隐藏按钮"可靠，多 agent 并发
+        # 也不会和人的手滑打架。GET 不受限。
+        if os.environ.get("SV_VIEWER") == "1":
+            return self._send(403, {"error": "看板只读模式（SV_VIEWER=1）：制作请走 DSH agent / sv 命令"})
         u = urllib.parse.urlparse(self.path)
         # 跨站写防护：浏览器发的表单/fetch 会带 Sec-Fetch-Site: cross-site，
         # 恶意网页能借用户的本机端口发无预检 POST。curl/CLI 不带这个头，
@@ -2975,15 +3048,6 @@ fetch("/api/projects").then(r => r.json()).then(d => {
         if u.path == "/api/media/project":
             clips = body.get("clips")
             if not isinstance(clips, list):
-                # 诊断日志：正常前端永远发数组；真出现说明状态被异常污染
-                # 或传输层坏了。把现场打进 server.log 才能定位根因。
-                print(f"[media/project] 400 clips_type={type(clips).__name__} "
-                      f"clips_repr={repr(clips)[:120]} body_bytes={len(raw)} "
-                      f"hdr_cl={self.headers.get('Content-Length')} "
-                      f"hdr_ct={self.headers.get('Content-Type')} "
-                      f"referer={self.headers.get('Referer')} "
-                      f"ua={self.headers.get('User-Agent')} "
-                      f"from={self.client_address}", flush=True)
                 return self._send(400, {"error": "clips 要是数组"})
             clean = []
             for c in clips:
@@ -3006,29 +3070,24 @@ fetch("/api/projects").then(r => r.json()).then(d => {
             return self._send(200, {"ok": True, "timeline": _tl_load()})
         if u.path == "/api/media/delete":
             mid = str(body.get("id") or "")
-            if not _media_delete_files(mid):
+            fp = _media_path(mid)
+            if not fp:
                 return self._send(404, {"error": "unknown media"})
+            os.unlink(fp)
+            meta = os.path.join(MEDIA_FILES, mid + ".json")
+            if os.path.exists(meta):
+                os.unlink(meta)
+            for f in os.listdir(MEDIA_THUMBS):
+                if f.startswith(mid + "_"):
+                    try:
+                        os.unlink(os.path.join(MEDIA_THUMBS, f))
+                    except OSError:
+                        pass
             tl = _tl_load()
             kept = [c for c in (tl.get("clips") or []) if c.get("media") != mid]
             _tl_save(kept)
             return self._send(200, {"ok": True, "timeline": _tl_load(),
                                     "media": _media_all()})
-        if u.path == "/api/media/dedupe":
-            # 一键清理重复素材：每组保留一个，其余删除（时间线引用一并清）
-            keep = str(body.get("keep_id") or "")
-            removes = [str(x) for x in (body.get("remove_ids") or [])
-                       if str(x) and str(x) != keep]
-            if not removes:
-                return self._send(400, {"error": "没有要删除的重复素材"})
-            n = 0
-            for mid in removes:
-                if _media_delete_files(mid):
-                    n += 1
-            tl = _tl_load()
-            kept = [c for c in (tl.get("clips") or []) if c.get("media") not in removes]
-            _tl_save(kept)
-            return self._send(200, {"ok": True, "removed": n,
-                                    "timeline": _tl_load(), "media": _media_all()})
         if u.path == "/api/media/rename":
             # 只改元数据里的名字，不动 id 和文件本体——时间线按 id 引用，重命名不会断链。
             mid = str(body.get("id") or "")
@@ -3043,15 +3102,7 @@ fetch("/api/projects").then(r => r.json()).then(d => {
             if ext.lower() not in VIDEO_EXTS:
                 stem = raw  # 输入没带合法视频扩展名 → 原样当名字，保留原扩展名
                 ext = meta.get("ext") or ".mp4"
-            new_name = (stem.strip() or "素材") + ext.lower()
-            others = {m.get("name") for m in _media_all() if m.get("id") != mid}
-            if new_name in others:
-                root2 = stem.strip() or "素材"
-                n = 2
-                while f"{root2} {n}{ext.lower()}" in others:
-                    n += 1
-                new_name = f"{root2} {n}{ext.lower()}"
-            meta["name"] = new_name
+            meta["name"] = (stem.strip() or "素材") + ext.lower()
             json.dump(meta, open(os.path.join(MEDIA_FILES, mid + ".json"), "w",
                                  encoding="utf-8"), ensure_ascii=False, indent=1)
             return self._send(200, {"ok": True, "media": _media_all()})
@@ -3286,11 +3337,17 @@ fetch("/api/projects").then(r => r.json()).then(d => {
                 return self._send(200, _wizard_render(str(body.get("id") or ""), body))
             except Exception as e:  # noqa: BLE001
                 return self._send(400, {"error": f"{type(e).__name__}: {e}"})
-        if u.path == "/api/wizard/score":
-            try:
-                return self._send(200, _wizard_score(str(body.get("id") or "")))
-            except Exception as e:  # noqa: BLE001
-                return self._send(400, {"error": f"{type(e).__name__}: {e}"})
+        if u.path == "/api/wizard/auto":
+            # 免费出片一条龙：一句话 → LLM 分镜 → 本地逐帧渲染 → 进素材池。
+            # 任务化（wizard_auto），前端轮询 /api/job?id=。
+            goal = str(body.get("goal") or "").strip()
+            if not goal:
+                return self._send(400, {"error": "goal 不能为空：一句话说清这条片子讲什么"})
+            return self._send(200, {"job": _start_job("wizard_auto", "wizard", {
+                "goal": goal[:300],
+                "orientation": body.get("orientation") or "portrait",
+                "name": str(body.get("name") or "").strip()[:40],
+            })})
         if u.path == "/api/fx/build":
             slug = str(body.get("slug") or "").strip()
             shot = str(body.get("shot") or "").strip()
@@ -3406,6 +3463,10 @@ fetch("/api/projects").then(r => r.json()).then(d => {
             if not slug:
                 return self._send(400, {"error": "slug required"})
             return self._send(200, {"job": _start_job("verify", slug)})
+        # ---- AI 文生视频（RunComfy）----
+        tv = t2v.handle_post(u.path, body)
+        if tv is not None:
+            return self._send(tv[0], tv[1])
         return self._send(404, {"error": "not found"})
 
 
@@ -3415,7 +3476,24 @@ def main():
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--export", default=None, metavar="SLUG",
                     help="不开服务器，直接导出这条片子（sv export）")
+    ap.add_argument("--stages", default=None, metavar="SLUG",
+                    help="不开服务器，打印这条片子的五道工序状态（sv status）")
+    ap.add_argument("--stage", default=None, nargs=2, metavar=("SLUG", "STAGE"),
+                    help="不开服务器，跑一道工序：script/render/assets/qa/deliver（sv run）")
     a = ap.parse_args()
+    if a.stages:
+        st, detail = _stage_status(a.stages)
+        print(json.dumps({"slug": a.stages, "stages": st,
+                          "detail": {k: v for k, v in detail.items() if v}}, ensure_ascii=False))
+        raise SystemExit(0)
+    if a.stage:
+        slug, stage = a.stage
+        if stage not in {s for s, _n, _d in STAGES}:
+            raise SystemExit(f"[x] 未知工序 {stage!r}；可选：{[s for s, _n, _d in STAGES]}")
+        ok, tail = _run_stage(slug, stage)
+        print(tail)
+        print(f"[{'ok' if ok else 'x'}] 工序 {stage}：{'完成' if ok else '失败'}（slug={slug}）")
+        raise SystemExit(0 if ok else 1)
     if a.export:
         ok, tail = _run_stage(a.export, "render")
         print(tail)

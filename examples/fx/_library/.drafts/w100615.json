@@ -1,0 +1,172 @@
+{
+ "id": "w100615",
+ "mode": "sentence",
+ "orientation": "landscape",
+ "res": {
+  "w": 1920,
+  "h": 1080
+ },
+ "name": "",
+ "shots": [
+  {
+   "i": 0,
+   "text": "饿够16小时 才开始烧脂肪？",
+   "note": "模板 land-hook · ",
+   "dur": 6.0,
+   "html": "shot-0.html",
+   "state": "ready",
+   "template": "land-hook",
+   "params": {
+    "BACKGROUND": "深蓝黑渐变玻璃（#0B1220→#101A2E）",
+    "BAR1": "断食前",
+    "BAR2": "断食16小时",
+    "BIGDEC": 0,
+    "BIGLABEL": "燃脂开关启动门槛",
+    "BIGNUM": "16",
+    "BIGTAG": "16:8 轻断食",
+    "BIGUNIT": "小时",
+    "CHIPS": [
+     "胰岛素下降",
+     "肝糖原耗尽",
+     "脂肪供能接管"
+    ],
+    "DELTATAG": "糖原耗尽→切换烧脂",
+    "DURATION": 6.0,
+    "FOOTA": "进食窗口 8 小时",
+    "FOOTB": "断食窗口 16 小时",
+    "FRAC1": "100%",
+    "FRAC2": "20%",
+    "HL": [
+     "16小时",
+     "烧脂肪"
+    ],
+    "KICKER": "间歇性断食",
+    "META": "机制示意 · 参考「代谢开关」综述",
+    "SRCTAG": "来源：Obesity 2018 · 代谢开关综述",
+    "SUB": "白天正常吃 晚上封灶 16 小时",
+    "TITLE": "饿够16小时 才开始烧脂肪？",
+    "V1": 100,
+    "V2": 20
+   }
+  },
+  {
+   "i": 1,
+   "text": "胰岛素降下来 燃脂才开机",
+   "note": "模板 land-diagram · ",
+   "dur": 6.0,
+   "html": "shot-1.html",
+   "state": "ready",
+   "template": "land-diagram",
+   "params": {
+    "DURATION": 6.0,
+    "EDGES": [
+     {
+      "from": 0,
+      "to": 1,
+      "label": "没有进食来刺激"
+     },
+     {
+      "from": 1,
+      "to": 2,
+      "label": "肝糖原持续分解"
+     },
+     {
+      "from": 2,
+      "to": 3,
+      "label": "脂肪酸释放供能"
+     }
+    ],
+    "HL": [
+     "脂肪燃烧供能"
+    ],
+    "KICKER": "燃脂机制",
+    "META": "代谢开关：断食约12–16小时启动",
+    "NODES": [
+     {
+      "icon": "clock",
+      "label": "断食开始",
+      "tag": "第1小时"
+     },
+     {
+      "icon": "chip",
+      "label": "胰岛素下降",
+      "tag": "6–12小时"
+     },
+     {
+      "icon": "db",
+      "label": "肝糖原耗尽",
+      "tag": "12–16小时"
+     },
+     {
+      "icon": "bolt",
+      "label": "脂肪燃烧供能",
+      "tag": "16小时+"
+     }
+    ],
+    "NOTE": "胰岛素低 → 脂肪细胞解锁 → 脂肪酸被全身拿来烧",
+    "TITLE": "断食如何打开燃脂开关"
+   }
+  },
+  {
+   "i": 2,
+   "text": "12周试验 平均瘦了3%",
+   "note": "模板 land-chart · ",
+   "dur": 6.0,
+   "html": "shot-2.html",
+   "state": "ready",
+   "template": "land-chart",
+   "params": {
+    "CONDEC": 1,
+    "CONFOOT": "16:8 组 12 周均值",
+    "CONNUM": "3.2",
+    "CONSUF": "%",
+    "CONTAG": "平均减重",
+    "DEC": 1,
+    "DELTA": "-2.8",
+    "DLABEL": "体重变化",
+    "DURATION": 6.0,
+    "HL": [
+     "-2.8kg"
+    ],
+    "KICKER": "研究数据",
+    "META": "汇总多项 12 周 16:8 随机对照试验",
+    "POINTS": [
+     88.1,
+     87.4,
+     86.6,
+     86.0,
+     85.3
+    ],
+    "TITLE": "16:8 十二周体重曲线",
+    "UNIT": "kg",
+    "XLABELS": [
+     "第0周",
+     "第3周",
+     "第6周",
+     "第9周",
+     "第12周"
+    ],
+    "YMAX": 90
+   }
+  }
+ ],
+ "created": "2026-12-01 10:06:15",
+ "goal": "为什么间歇性断食真的能减脂",
+ "updated": "2026-12-01 14:04:27",
+ "media": {
+  "id": "m355",
+  "name": "为什么间歇性断食真的能减脂.mp4",
+  "ext": ".mp4",
+  "size": 135340,
+  "at": "2026-12-01 10:09:35",
+  "dur": 18.1,
+  "w": 1920,
+  "h": 1080,
+  "fps": 30.0,
+  "has_audio": false,
+  "codec": "h264",
+  "made_by": "wizard",
+  "goal": "为什么间歇性断食真的能减脂",
+  "draft": "w100615"
+ }
+}

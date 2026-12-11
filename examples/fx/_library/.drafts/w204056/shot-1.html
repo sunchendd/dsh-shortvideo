@@ -1,0 +1,273 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<!-- fx-template land-diagram：横屏链路图。四节点玻璃卡管道 + 箭头画线 + 边标签 + 流动粒子 + 终点强调卡 -->
+<style>
+html,body{margin:0;padding:0;width:1920px;height:1080px;overflow:hidden;background:#F7F8FA;
+  -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+:root{--bg:#F7F8FA;--accent:#30A2FF;--accent-d:#0E86E0;--accent-l:#9CCBFF;--amber:#FDB515;
+  --ink:#15171C;--dim:#5A6472;--faint:#9AA3B2;--line:#E3E7EE;--glass:rgba(255,255,255,.72)}
+#stage{position:relative;width:1920px;height:1080px;overflow:hidden;transform-origin:50% 50%;
+  font-family:-apple-system,"PingFang SC","Noto Sans SC","Helvetica Neue",Arial,sans-serif;color:var(--ink)}
+#bg{position:absolute;inset:0;background:
+  
+  radial-gradient(1150px 740px at 88% -12%,rgba(48,162,255,.14),transparent 62%),
+  radial-gradient(980px 680px at -6% 112%,rgba(253,181,21,.12),transparent 58%),
+  linear-gradient(158deg,#FAFBFD 0%,#F4F6FA 46%,#EDF1F7 100%)}
+#grid{position:absolute;inset:0;background-image:
+  linear-gradient(to right,rgba(21,23,28,.032) 1px,transparent 1px),
+  linear-gradient(to bottom,rgba(21,23,28,.032) 1px,transparent 1px);
+  background-size:96px 96px;background-position:48px 48px}
+.glass{background:#FFFFFF;
+  border:1px solid var(--line);border-radius:20px;
+  box-shadow:0 1px 2px rgba(21,23,28,.04),0 18px 44px rgba(21,23,28,.08),
+             inset 0 1px 0 rgba(255,255,255,.9)}
+.tag{display:inline-flex;align-items:center;gap:10px;height:44px;padding:0 18px;border-radius:999px;
+  font-size:19px;font-weight:800;letter-spacing:.14em;color:var(--dim);
+  background:#FFFFFF;border:1px solid var(--line);white-space:nowrap}
+.tag.blue{background:var(--accent);border-color:var(--accent);color:#fff;
+  box-shadow:0 8px 20px rgba(48,162,255,.35)}
+.num{font-variant-numeric:tabular-nums}
+header{position:absolute;left:96px;top:92px;display:flex;align-items:center;gap:24px;opacity:0}
+#meta{font-size:23px;font-weight:600;color:var(--dim);letter-spacing:.06em}
+#title{position:absolute;left:96px;top:180px;width:1300px;font-size:60px;line-height:1.2;
+  font-weight:800;letter-spacing:-.02em}
+.tmask{overflow:hidden;padding-bottom:4px}
+.tline{display:block;transform:translateY(112%)}
+.hl{position:relative;white-space:nowrap}
+.hl i{position:absolute;left:-2px;right:-2px;bottom:2px;height:12px;border-radius:6px;
+  background:linear-gradient(90deg,rgba(253,181,21,.9),rgba(253,181,21,.55));
+  transform:scaleX(0);transform-origin:left center;z-index:-1}
+/* 节点 */
+#nodes{position:absolute;left:96px;top:356px;width:1728px;height:312px;box-sizing:border-box}
+.node{position:absolute;top:0;width:432px;height:312px;box-sizing:border-box;padding:26px 30px 22px;
+  opacity:0;transform:translateY(26px) scale(.92);background:none;border:none;box-shadow:none;border-radius:0}
+.node + .node{border-left:1px solid var(--line)}
+.node .ic{width:60px;height:60px;border-radius:18px;background:rgba(48,162,255,.10);
+  border:1px solid rgba(48,162,255,.22);display:flex;align-items:center;justify-content:center}
+.node .ic svg{width:32px;height:32px;fill:none;stroke:var(--accent);stroke-width:2.6;
+  stroke-linecap:round;stroke-linejoin:round}
+.node .nt{font-size:31px;font-weight:800;letter-spacing:-.01em;margin-top:20px;white-space:nowrap}
+.node .nd{font-size:22px;font-weight:600;color:var(--dim);margin-top:10px;letter-spacing:.02em}
+.node .ntag{position:absolute;right:22px;top:26px;transform:scale(.8);opacity:0}
+.node .blocks{position:absolute;left:30px;right:30px;bottom:24px;display:flex;gap:8px;transform-origin:left center}
+.node .blocks i{flex:1;height:12px;border-radius:4px;background:rgba(48,162,255,.16)}
+.node.end{background:linear-gradient(150deg,rgba(48,162,255,.92),rgba(14,134,224,.88));
+  border-color:rgba(48,162,255,.6)}
+.node.end .nt{color:#fff}
+.node.end .nd{color:rgba(255,255,255,.85)}
+.node.end .ic{background:rgba(255,255,255,.16);border-color:rgba(255,255,255,.34)}
+.node.end .ic svg{stroke:#fff}
+.node.end .blocks i{background:rgba(255,255,255,.45)}
+.node.end .ring{position:absolute;inset:-10px;border-radius:26px;border:3px solid rgba(48,162,255,.5);
+  opacity:0;pointer-events:none}
+/* 边 */
+.arrow{position:absolute;top:504px;height:3px;background:linear-gradient(90deg,var(--accent-l),var(--accent));
+  transform:scaleX(0);transform-origin:left center;border-radius:2px}
+.arrow .head{position:absolute;right:-2px;top:50%;transform:translateY(-50%);width:0;height:0;
+  border-top:9px solid transparent;border-bottom:9px solid transparent;border-left:15px solid var(--accent);
+  opacity:0}
+.arrow .flow{position:absolute;left:0;top:-3px;width:9px;height:9px;border-radius:50%;background:var(--amber);
+  box-shadow:0 0 10px rgba(253,181,21,.8);opacity:0}
+.elabel{position:absolute;top:318px;transform:translate(-50%,0) scale(.8);opacity:0}
+.elabel .tag{height:38px;font-size:18px;padding:0 16px}
+#note{position:absolute;left:96px;top:812px;display:flex;align-items:center;gap:16px;opacity:0;
+  transform:translateY(14px)}
+#note b{width:12px;height:12px;border-radius:50%;background:var(--amber);
+  box-shadow:0 0 0 5px rgba(253,181,21,.18)}
+#note span{font-size:26px;font-weight:700;color:var(--dim);letter-spacing:.03em}
+#particles{position:absolute;inset:0;pointer-events:none}
+.pd{position:absolute;left:0;top:0;border-radius:50%;will-change:transform,opacity}
+
+/* 合成器提升：动效元素不随帧重光栅化（4K 逐帧截屏的稳定性关键） */
+header,.tline,.node,.arrow,.elabel,.ring,.node .ic svg,#note{will-change:transform,opacity}
+.elabel .tag,.ntag{will-change:auto}
+</style></head>
+<body>
+<div id="stage">
+  <div id="bg"></div><div id="grid"></div>
+      <header>
+    <span class="tag blue" id="kick">原理一图看懂</span>
+    <span id="meta">法拉第笼效应</span>
+  </header>
+  <div id="title"></div>
+  <div id="nodes" class="glass"></div>
+  <div id="links"></div>
+  <div id="note"><b></b><span>缝隙太小：进不来也出不去</span></div>
+  <div id="particles"></div>
+</div>
+<script>
+// 确定性动效：seek(t) 只依赖 t；禁 rAF / Date.now / CSS animation 自动播放。
+const TITLE = "信号死在金属壁";
+const HL = "金属壁";
+const NODES = ["① 基站 · 信号满格", "② 金属壁 · 全反射屏蔽", "③ 轿厢内 · 仅剩 10%"];        // [[标题, 说明, 角标], ...]，最后一格为强调终点
+const EDGES = ["100% 强度", "≈25dB 损耗", "微弱残留"];        // 相邻节点之间的边标签
+const DURATION = 5.0;
+
+const clamp01 = p => Math.min(1, Math.max(0, p));
+const eo3 = p => 1 - Math.pow(1 - p, 3);
+const eio = p => p < .5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
+const spring = p => { p = clamp01(p); return 1 + 2.2 * Math.pow(p - 1, 3) + 1.2 * Math.pow(p - 1, 2); };
+
+// 标题：蒙版行 + 关键词划线
+const titleBox = document.getElementById("title");
+const lineEls = [];
+TITLE.split(/<br\s*\/?>/i).forEach(line => {
+  const mask = document.createElement("div"); mask.className = "tmask";
+  const inner = document.createElement("span"); inner.className = "tline";
+  let mark = null;
+  if (HL && line.indexOf(HL) >= 0) {
+    const at = line.indexOf(HL);
+    mark = document.createElement("span"); mark.className = "hl";
+    mark.appendChild(document.createTextNode(HL));
+    const bar = document.createElement("i"); mark.appendChild(bar);
+    inner.appendChild(document.createTextNode(line.slice(0, at)));
+    inner.appendChild(mark);
+    inner.appendChild(document.createTextNode(line.slice(at + HL.length)));
+  } else inner.appendChild(document.createTextNode(line));
+  mask.appendChild(inner); titleBox.appendChild(mask);
+  lineEls.push({ line: inner, bar: mark ? mark.querySelector("i") : null });
+});
+
+// 布局：4 列卡片 + 3 条边
+const NW = 432, GAP = 0, Y0 = 96;
+const ICONS = [
+  '<path d="M8 6 h20 a4 4 0 0 1 4 4 v20 a4 4 0 0 1 -4 4 h-20 a4 4 0 0 1 -4 -4 v-20 a4 4 0 0 1 4 -4 z"/><line x1="12" y1="15" x2="28" y2="15"/><line x1="12" y1="22" x2="24" y2="22"/>',
+  '<rect x="5" y="7" width="30" height="24" rx="4"/><line x1="5" y1="16" x2="35" y2="16"/><line x1="15" y1="16" x2="15" y2="31"/><line x1="25" y1="16" x2="25" y2="31"/><line x1="5" y1="23.5" x2="35" y2="23.5"/>',
+  '<circle cx="20" cy="20" r="13"/><circle cx="20" cy="20" r="5"/><line x1="20" y1="3" x2="20" y2="9"/><line x1="20" y1="31" x2="20" y2="37"/><line x1="3" y1="20" x2="9" y2="20"/><line x1="31" y1="20" x2="37" y2="20"/>',
+  '<rect x="9" y="9" width="22" height="22" rx="4"/><rect x="16" y="16" width="8" height="8" rx="2"/><line x1="14" y1="2" x2="14" y2="9"/><line x1="26" y1="2" x2="26" y2="9"/><line x1="14" y1="31" x2="14" y2="38"/><line x1="26" y1="31" x2="26" y2="38"/><line x1="2" y1="14" x2="9" y2="14"/><line x1="2" y1="26" x2="9" y2="26"/><line x1="31" y1="14" x2="38" y2="14"/><line x1="31" y1="26" x2="38" y2="26"/>'
+];
+const nodesBox = document.getElementById("nodes");
+const linksBox = document.getElementById("links");
+const nodeEls = [];
+const SHAPE_LEN = new WeakMap();
+NODES.forEach((n, i) => {
+  const isEnd = i === NODES.length - 1;
+  const el = document.createElement("div");
+  el.className = "node" + (isEnd ? " end" : "");
+  el.style.left = (i * (NW + GAP)).toFixed(1) + "px";
+  el.innerHTML =
+    (isEnd ? '<div class="ring"></div>' : '') +
+    '<div class="ic"><svg viewBox="0 0 40 40">' + ICONS[i % ICONS.length] + '</svg></div>' +
+    (n[2] ? '<span class="tag' + (isEnd ? '" style="background:#fff;color:var(--accent-d);border-color:#fff' : ' blue') + ' ntag">' + n[2] + '</span>' : '') +
+    '<div class="nt">' + n[0] + '</div><div class="nd">' + n[1] + '</div>' +
+    '<div class="blocks">' + Array.from({length: 6}, () => "<i></i>").join("") + '</div>';
+  nodesBox.appendChild(el);
+  const shapes = [...el.querySelectorAll(".ic svg *")];
+  shapes.forEach(s => { try { const L = s.getTotalLength();
+    SHAPE_LEN.set(s, L);
+    s.style.strokeDasharray = L; s.style.strokeDashoffset = L; } catch (e) {} });
+  nodeEls.push({ el, shapes, blocksRow: el.querySelector(".blocks"),
+                 ntag: el.querySelector(".ntag"), ring: el.querySelector(".ring") });
+});
+// 边：线 + 箭头 + 流动点 + 标签
+const arrowEls = [];
+EDGES.forEach((lb, i) => {
+  const x1 = 96 + (i + 1) * NW - 46, x2 = 96 + (i + 1) * NW + 14;
+  const w = x2 - x1;
+  const line = document.createElement("div"); line.className = "arrow";
+  line.style.left = x1 + "px"; line.style.width = w + "px";
+  line.innerHTML = '<div class="head"></div><div class="flow"></div>';
+  linksBox.appendChild(line);
+  let lab = null;
+  if (lb) {
+    lab = document.createElement("div"); lab.className = "elabel";
+    lab.style.left = (x1 + w / 2) + "px";
+    lab.innerHTML = '<span class="tag">' + lb + '</span>';
+    linksBox.appendChild(lab);
+  }
+  arrowEls.push({ line, head: line.querySelector(".head"), flow: line.querySelector(".flow"),
+                  lab: lab || null, x1, w });
+});
+// 粒子
+const pBox = document.getElementById("particles");
+const prand = (n => () => { n ^= n << 13; n ^= n >>> 17; n ^= n << 5; n >>>= 0; return n / 4294967296; })(6407);
+const parts = [];
+for (let i = 0; i < 14; i++) {
+  const d = document.createElement("div"); d.className = "pd";
+  const r = 3 + prand() * 4; d.style.width = r + "px"; d.style.height = r + "px";
+  d.style.background = prand() > .78 ? "rgba(253,181,21,.9)" : "rgba(48,162,255,.9)";
+  pBox.appendChild(d);
+  parts.push({ el: d, x0: prand() * 100, y0: prand() * 100, vy: .5 + prand() * .75,
+               ax: .6 + prand() * 1.1, w1: .3 + prand() * .4, p1: prand() * 6.28,
+               w2: .6 + prand() * .8, p2: prand() * 6.28 });
+}
+
+const stage = document.getElementById("stage");
+const headerEl = document.querySelector("header");
+const kick = document.getElementById("kick"), meta = document.getElementById("meta");
+const note = document.getElementById("note");
+
+window.__fx = { duration: DURATION, seek(t) {
+  // 连续型写手统一 15Hz 量化：奇数帧零失效，降低 4K 软件合成压力（结果仍只依赖 t）
+  const tq = Math.floor(t * 15) / 15;
+  const bp = clamp01((t - DURATION * .85) / (DURATION * .15));
+  stage.style.transform = "scale(" + (1 + .012 * eio(bp)).toFixed(5) + ")";
+  const kp = spring(clamp01((t - .05) / .5));
+  kick.style.opacity = clamp01((t - .05) / .3).toFixed(3);
+  kick.style.transform = "scale(" + (.86 + .14 * kp).toFixed(4) + ")";
+  meta.style.opacity = (eo3(clamp01((t - .22) / .5)) * .95).toFixed(3);
+  headerEl.style.opacity = eo3(clamp01((t - .05) / .4)).toFixed(3);
+  lineEls.forEach((L, i) => {
+    const p = eo3(clamp01((t - .14 - i * .09) / .6));
+    L.line.style.transform = "translateY(" + (112 * (1 - p)).toFixed(3) + "%)";
+    if (L.bar) L.bar.style.transform = "scaleX(" + eo3(clamp01((t - .5 - i * .09) / .5)).toFixed(4) + ")";
+  });
+  // 节点：依次 spring 落位 + 图标画线 + 角标弹入 + 底部小块逐个生长
+  const T0 = .45, TS = .18;
+  nodeEls.forEach((n, i) => {
+    const p = spring(clamp01((t - T0 - i * TS) / .6));
+    n.el.style.opacity = clamp01((t - T0 - i * TS) / .4).toFixed(3);
+    n.el.style.transform = "translateY(" + (26 * (1 - clamp01((t - T0 - i * TS) / .6))).toFixed(2) +
+      "px) scale(" + (.92 + .08 * p).toFixed(4) + ")";
+    const dp = eo3(clamp01((t - T0 + .25 - i * TS) / .6));
+    n.shapes.forEach(s => {
+      const L = SHAPE_LEN.get(s);
+      if (L) s.style.strokeDashoffset = (L * (1 - dp)).toFixed(2);
+    });
+    if (n.ntag) {
+      const tp = spring(clamp01((t - T0 + .35 - i * TS) / .45));
+      n.ntag.style.opacity = tp > .1 ? tp.toFixed(3) : "0";
+      n.ntag.style.transform = "scale(" + (.8 + .2 * tp).toFixed(4) + ")";
+    }
+    n.blocksRow.style.transform =
+      "scaleX(" + eo3(clamp01((t - T0 + .4 - i * TS) / .35)).toFixed(3) + ")";
+    // 终点强调环：呼吸
+    if (n.ring && t > T0 + (NODES.length - 1) * TS + .8) {
+      const s = 0.5 + 0.5 * Math.sin((tq - 3) * 2.2);
+      n.ring.style.opacity = (.25 + .3 * s).toFixed(3);
+      n.ring.style.transform = "scale(" + (1 + .015 * s).toFixed(4) + ")";
+    }
+  });
+  // 边：两端落位后画线 → 箭头出现 → 标签弹出 → 琥珀流动点循环
+  arrowEls.forEach((a, i) => {
+    const t0 = T0 + (i + 1) * TS + .35;
+    const p = eo3(clamp01((t - t0) / .5));
+    a.line.style.transform = "scaleX(" + p.toFixed(4) + ")";
+    const hp = spring(clamp01((t - t0 - .45) / .4));
+    a.head.style.opacity = hp > .1 ? hp.toFixed(3) : "0";
+    if (a.lab) {
+      const lp = spring(clamp01((t - t0 + .1) / .5));
+      a.lab.style.opacity = lp > .1 ? lp.toFixed(3) : "0";
+      a.lab.style.transform = "translate(-50%,0) scale(" + (.8 + .2 * lp).toFixed(4) + ")";
+    }
+    // 流动点：位置 = frac(t * speed + phase)，确定性循环
+    const fp = clamp01((t - t0 - .4) / .4);
+    if (fp > 0) {
+      const u = ((tq * .55 + i * .33) % 1 + 1) % 1;
+      a.flow.style.opacity = (.9 * fp).toFixed(3);
+      a.flow.style.transform = "translate(" + (a.w * u).toFixed(1) + "px,0)";
+    } else a.flow.style.opacity = "0";
+  });
+  const np = eo3(clamp01((t - 2.6) / .6));
+  note.style.opacity = np.toFixed(3);
+  note.style.transform = "translateY(" + (14 * (1 - np)).toFixed(2) + "px)";
+  for (const p of parts) {
+    const y = ((p.y0 - tq * p.vy) % 100 + 100) % 100;
+    const x = p.x0 + Math.sin(tq * p.w1 + p.p1) * p.ax;
+    p.el.style.transform = "translate3d(" + (x / 100 * 1920).toFixed(1) + "px," +
+      (y / 100 * 1080).toFixed(1) + "px,0)";
+    p.el.style.opacity = (.09 + .15 * (0.5 + 0.5 * Math.sin(tq * p.w2 + p.p2))).toFixed(3);
+  }
+}};
+</script>
+</body></html>

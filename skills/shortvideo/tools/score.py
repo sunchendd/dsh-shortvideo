@@ -191,7 +191,14 @@ def score_info(cfg, shots, miss, ok=lambda *a: None):
 def score_visual(cfg, shots, miss, ok=lambda *a: None):
     pts, mx = 0.0, 15.0
     deck = cfg.get("deck") or {}
-    kinds = {str((v or {}).get("kind") or "") for v in deck.values()}
+    # 画面类型计数：fx 镜头按「fx:模板id」计——8 个 fx 模板的视觉差异
+    # 远大于 8 个 Pillow kind，全 fx 项目曾被误判"类型不足"扣 6 分（findings 第四轮）
+    def _kind_of(v):
+        v = v or {}
+        if str(v.get("kind")) == "fx":
+            return "fx:" + str(v.get("template") or v.get("fx") or "custom")
+        return str(v.get("kind") or "")
+    kinds = {_kind_of(v) for v in deck.values()}
     if len(kinds) >= 3:
         pts += 6
     elif len(kinds) == 2:

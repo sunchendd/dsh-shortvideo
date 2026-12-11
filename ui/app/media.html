@@ -4,6 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>视频工作台 · 前期素材工坊</title>
+<script>
+  /* 主题引导：先于样式表执行，缺省浅色（用户拍板"太黑了"），
+     偏好记 localStorage sv_theme，顶栏 ☀/︿按钮可切。 */
+  try { document.documentElement.dataset.theme = localStorage.getItem("sv_theme") || "light"; }
+  catch (e) { document.documentElement.dataset.theme = "light"; }
+</script>
 <link rel="stylesheet" href="/app/app.css">
 <link rel="stylesheet" href="/app/media.css">
 <link rel="stylesheet" href="/app/media-skin.css">
@@ -173,6 +179,7 @@
       <span class="bname"><span class="name">视频工作台</span><i class="eyebrow">Video Workbench</i></span>
     </div>
     <span class="mtag phase-tag" id="viewTag">生成素材</span>
+    <button class="tbtn" id="btnTheme" title="浅色 / 深色切换（记住偏好）">🌙</button>
     <div class="sep"></div>
 
     <div class="grow"></div>
@@ -200,6 +207,7 @@
   <aside id="side">
     <nav id="vtab">
       <button data-tab="gen" class="on"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 3v4M21 5h-4"/></svg><span>生成素材</span></button>
+      <button data-tab="ai"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M15 15l1 2.8 2.8 1-2.8 1L15 22.6l-1-2.8-2.8-1 2.8-1z"/></svg><span>AI 视频</span></button>
       <button data-tab="lib"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/></svg><span>素材库</span></button>
       <button data-tab="cut"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="2.6"/><circle cx="6" cy="18" r="2.6"/><path d="M8.2 7.8L20 19M8.2 16.2L20 5M12.5 12h.01"/></svg><span>剪辑</span></button>
     </nav>
@@ -367,7 +375,76 @@
       </div>
     </section>
 
-    <!-- ---- 视图 2 素材库 ---- -->
+    <!-- ---- 视图 2 AI 视频（文生视频 · RunComfy 云端） ----
+         一句话 → 选模型 → 云端生成 → 完成自动进素材库，回「剪辑」直接串排。 -->
+    <section class="tabpage" id="tabAi">
+      <style>
+        /* AI 视频页局部样式：任务卡走竖版海报卡思路，信息下沉 */
+        #tabAi .aiform { display:flex; gap:10px; flex-wrap:wrap; align-items:flex-end; }
+        #tabAi .aiform .gfield { min-width:200px; flex:1; }
+        #tabAi .aiform .gfield.slim { min-width:96px; flex:0 0 auto; width:104px; }
+        #tabAi .gfield label { display:block; font-size:11.5px; color:var(--dim,#93A0B8); margin:0 0 4px 2px; }
+        #tabAi select, #tabAi input { width:100%; box-sizing:border-box; background:var(--bg2,#14181E);
+          color:var(--ink1,#E8EEF9); border:1px solid var(--line,#2A2F38); border-radius:8px; padding:7px 9px; font:inherit; }
+        #tabAi textarea { width:100%; box-sizing:border-box; background:var(--bg2,#14181E);
+          color:var(--ink1,#E8EEF9); border:1px solid var(--line,#2A2F38); border-radius:8px; padding:9px 11px; font:inherit; resize:vertical; }
+        #tabAi .aiwarn { border:1px solid var(--line2,#c9d1dc); background: var(--bg2,#eef1f6);
+          color: var(--bad,#d64545); border-radius:10px;
+          padding:10px 12px; font-size:12.5px; line-height:1.7; margin-top:12px; white-space:pre-wrap; }
+        #tabAi .aijobs { display:grid; grid-template-columns:repeat(auto-fill,minmax(230px,1fr)); gap:12px; margin-top:10px; }
+        #tabAi .jobcard { border:1px solid var(--line,#2A2F38); background:var(--bg2,#14181E); border-radius:12px;
+          overflow:hidden; display:flex; flex-direction:column; }
+        #tabAi .jobcard video { width:100%; aspect-ratio:9/16; object-fit:contain; background:#000; display:block; }
+        #tabAi .jobcard .jbody { padding:8px 10px 10px; display:flex; flex-direction:column; gap:6px; }
+        #tabAi .jobcard .jprompt { font-size:12px; line-height:1.55; color:var(--ink1,#E8EEF9);
+          display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+        #tabAi .jobcard .jmeta { font-size:11px; color:var(--dim,#93A0B8); }
+        #tabAi .jtag { display:inline-block; padding:1px 8px; border-radius:99px; font-size:10.5px; font-weight:600; }
+        #tabAi .jtag.running { background:#1d2c4a; color:#7fb2ff; }
+        #tabAi .jtag.done    { background:#173427; color:#5ad19a; }
+        #tabAi .jtag.failed  { background:#3a1d1d; color:#ff9d9d; }
+        #tabAi .jrow { display:flex; gap:6px; margin-top:2px; }
+        #tabAi .jrow .tbtn { font-size:11px; padding:4px 9px; }
+        #tabAi .jerr { font-size:11px; color:#ff9d9d; line-height:1.6; word-break:break-all; }
+        #tabAi .aiempty { font-size:12.5px; color:var(--dim,#93A0B8); padding:18px 4px; }
+      </style>
+      <div class="wiz">
+        <div class="wstage">
+          <div class="gfield">
+            <label>画面要什么（一句话：主体 + 动作 + 场景；要音效直接写 Audio: 海浪和海鸥）</label>
+            <textarea id="aiPrompt" rows="3"
+              placeholder="例：黄昏的海滩上一只红风筝翻滚，孩子们追着笑跑，远处浪花。Audio: wind, gulls, distant laughter"></textarea>
+          </div>
+          <div class="aiform">
+            <div class="gfield">
+              <label>模型</label>
+              <select id="aiModel"></select>
+            </div>
+            <div class="gfield slim"><label>时长（秒）</label><select id="aiDur"></select></div>
+            <div class="gfield slim"><label>画幅</label>
+              <select id="aiAspect"><option>9:16</option><option>16:9</option><option>1:1</option><option>4:3</option><option>21:9</option></select></div>
+            <div class="gfield slim"><label>分辨率</label>
+              <select id="aiRes"><option>1080p</option><option>720p</option></select></div>
+            <div class="gfield slim" style="width:120px"><label>种子（可空）</label>
+              <input id="aiSeed" placeholder="复现用" autocomplete="off"></div>
+          </div>
+          <div style="display:flex;gap:10px;align-items:center;margin-top:12px">
+            <button type="button" class="gbtn" id="aiGo">生成视频</button>
+            <span class="gstate" id="aiHint">云端生成（RunComfy），几秒到几分钟出片；完成自动进素材库。</span>
+          </div>
+          <div class="aiwarn" id="aiWarn" hidden></div>
+        </div>
+        <div class="wstage" style="margin-top:14px">
+          <div class="gfield">
+            <label>生成任务 <span id="aiCount" style="color:var(--dim,#93A0B8);font-weight:400"></span></label>
+            <div class="aijobs" id="aiJobs"></div>
+            <div class="aiempty" id="aiEmpty">还没有生成任务。写好上面一句话，点「生成视频」。</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ---- 视图 3 素材库 ---- -->
     <section class="tabpage" id="tabLib">
       <div class="crumbs" id="crumbs"></div>
       <div class="libbar">

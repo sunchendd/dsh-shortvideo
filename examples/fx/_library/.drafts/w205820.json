@@ -1,0 +1,147 @@
+{
+ "id": "w205820",
+ "mode": "sentence",
+ "orientation": "landscape",
+ "res": {
+  "w": 1920,
+  "h": 1080
+ },
+ "name": "",
+ "shots": [
+  {
+   "i": 0,
+   "text": "连光都逃不出的地方：黑洞",
+   "note": "模板 land-hook · ",
+   "dur": 4.0,
+   "html": "shot-0.html",
+   "state": "ready",
+   "template": "land-hook",
+   "params": {
+    "BACKGROUND": "深空黑·星尘 #05060a",
+    "KICKER": "宇宙冷知识 01",
+    "TITLE": "什么是黑洞？",
+    "SUB": "引力强到连光都无法逃逸的天体",
+    "HL": "黑洞",
+    "BIGNUM": "299792",
+    "BIGDEC": "",
+    "BIGUNIT": "km/s",
+    "BIGLABEL": "真空光速 c",
+    "BIGTAG": "逃逸速度的宇宙天花板",
+    "DELTATAG": "黑洞视界内：无解",
+    "BAR1": "地球逃逸速度 11.2",
+    "BAR2": "黑洞视界 ≥光速",
+    "V1": "11.2",
+    "V2": ">299792",
+    "FRAC1": "0.02",
+    "FRAC2": "1",
+    "CHIPS": [
+     "扭曲时空",
+     "事件视界",
+     "吸积盘"
+    ],
+    "META": "科普短片 · 1920×1080",
+    "SRCTAG": "来源：NASA / EHT",
+    "FOOTA": "口径：真空中光速",
+    "FOOTB": "视界内所需逃逸速度超过光速",
+    "DURATION": 4.0
+   }
+  },
+  {
+   "i": 1,
+   "text": "把地球压成9毫米就成黑洞",
+   "note": "模板 land-split · ",
+   "dur": 4.0,
+   "html": "shot-1.html",
+   "state": "ready",
+   "template": "land-split",
+   "params": {
+    "BACKGROUND": "深空黑 #05060a",
+    "KICKER": "反常识",
+    "TITLE": "压多小才会变黑洞？",
+    "HL": "9毫米",
+    "VALUE": "9",
+    "DEC": "0",
+    "UNIT": "毫米",
+    "LABEL": "地球的史瓦西半径",
+    "SUBMETA": "比指甲盖还小",
+    "ITEMS": [
+     {
+      "icon": "bolt",
+      "title": "太阳",
+      "desc": "压到约 3 公里"
+     },
+     {
+      "icon": "db",
+      "title": "地球",
+      "desc": "压到约 9 毫米"
+     },
+     {
+      "icon": "gear",
+      "title": "你",
+      "desc": "比原子还小"
+     }
+    ],
+    "NOTE": "体积足够小 + 密度足够高 = 光也逃不掉",
+    "META": "史瓦西半径",
+    "DURATION": 4.0
+   }
+  },
+  {
+   "i": 2,
+   "text": "2019年，人类拍到黑洞照片",
+   "note": "模板 land-kpi · ",
+   "dur": 4.0,
+   "html": "shot-2.html",
+   "state": "ready",
+   "template": "land-kpi",
+   "params": {
+    "BACKGROUND": "深空黑 #05060a",
+    "KICKER": "结论",
+    "TITLE": "黑洞已被人类看见",
+    "HL": "看见",
+    "ITEMS": [
+     {
+      "label": "首张照片",
+      "value": "2019",
+      "suffix": "年",
+      "tag": "M87*"
+     },
+     {
+      "label": "距离地球",
+      "value": "5500",
+      "suffix": "万光年",
+      "tag": "—"
+     },
+     {
+      "label": "黑洞质量",
+      "value": "65",
+      "suffix": "亿倍太阳",
+      "tag": "M87*"
+     }
+    ],
+    "META": "事件视界望远镜（EHT）国际合作",
+    "NOTE": "拍到的是吸积盘剪影，黑洞本身不发光",
+    "DURATION": 4.0
+   }
+  }
+ ],
+ "created": "2026-11-30 20:58:20",
+ "goal": "什么是黑洞",
+ "updated": "2026-11-30 21:00:05",
+ "media": {
+  "id": "m354",
+  "name": "什么是黑洞.mp4",
+  "ext": ".mp4",
+  "size": 614361,
+  "at": "2026-11-30 21:00:05",
+  "dur": 12.1,
+  "w": 1920,
+  "h": 1080,
+  "fps": 30.0,
+  "has_audio": false,
+  "codec": "h264",
+  "made_by": "wizard",
+  "goal": "什么是黑洞",
+  "draft": "w205820"
+ }
+}

@@ -1,0 +1,116 @@
+{
+ "id": "w204056",
+ "mode": "sentence",
+ "orientation": "portrait",
+ "res": {
+  "w": 1080,
+  "h": 1920
+ },
+ "name": "",
+ "shots": [
+  {
+   "i": 0,
+   "text": "一进电梯，手机信号去哪了？",
+   "note": "模板 land-hook · ",
+   "dur": 4.0,
+   "html": "shot-0.html",
+   "state": "ready",
+   "template": "land-hook",
+   "params": {
+    "BACKGROUND": "深空蓝渐变 #0B1220→#1B2740",
+    "KICKER": "硬核拆解",
+    "TITLE": "电梯 = 法拉第笼",
+    "SUB": "手机：我的信号呢？！",
+    "HL": "法拉第笼",
+    "BIGDEC": "0",
+    "BIGNUM": "30",
+    "BIGUNIT": "dB",
+    "BIGLABEL": "轿厢内信号衰减量",
+    "BIGTAG": "穿透损耗",
+    "DELTATAG": "-90%",
+    "V1": "100",
+    "V2": "10",
+    "BAR1": "室外街道",
+    "BAR2": "电梯轿厢",
+    "FRAC1": "室外 100% 满格",
+    "FRAC2": "梯内 10% 残留",
+    "CHIPS": [
+     "金属全反射",
+     "缝隙≤2mm",
+     "衰减叠加"
+    ],
+    "SRCTAG": "电磁屏蔽原理",
+    "META": "科普 · 手机信号篇",
+    "FOOTA": "电磁波穿不过连续金属",
+    "FOOTB": "轿厢门缝只有几毫米",
+    "DURATION": 4.0
+   }
+  },
+  {
+   "i": 1,
+   "text": "信号死在电梯金属壁上",
+   "note": "模板 land-diagram · ",
+   "dur": 5.0,
+   "html": "shot-1.html",
+   "state": "ready",
+   "template": "land-diagram",
+   "params": {
+    "KICKER": "原理一图看懂",
+    "TITLE": "信号死在金属壁",
+    "HL": "金属壁",
+    "META": "法拉第笼效应",
+    "NODES": [
+     "① 基站 · 信号满格",
+     "② 金属壁 · 全反射屏蔽",
+     "③ 轿厢内 · 仅剩 10%"
+    ],
+    "EDGES": [
+     "100% 强度",
+     "≈25dB 损耗",
+     "微弱残留"
+    ],
+    "NOTE": "缝隙太小：进不来也出不去",
+    "DURATION": 5.0
+   }
+  },
+  {
+   "i": 2,
+   "text": "电梯没信号？三招救急",
+   "note": "模板 land-iconcallout · ",
+   "dur": 4.0,
+   "html": "shot-2.html",
+   "state": "ready",
+   "template": "land-iconcallout",
+   "params": {
+    "BACKGROUND": "深空蓝渐变 #0B1220→#1B2740",
+    "KICKER": "实用锦囊",
+    "TITLE": "电梯里没信号？三招救急",
+    "SUBTITLE": "不用换手机也能缓解",
+    "HL": "Wi-Fi",
+    "ITEMS": [
+     {
+      "icon": "bolt",
+      "label": "靠门站",
+      "sub": "减少金属遮挡"
+     },
+     {
+      "icon": "chip",
+      "label": "连Wi-Fi",
+      "sub": "WiFi通话绕开蜂窝"
+     },
+     {
+      "icon": "clock",
+      "label": "稍等等",
+      "sub": "出梯信号立刻恢复"
+     }
+    ],
+    "META": "iOS / 安卓均支持 Wi-Fi 通话",
+    "DURATION": 4.0
+   }
+  }
+ ],
+ "created": "2026-11-30 20:40:56",
+ "goal": "为什么电梯里手机信号会变差",
+ "updated": "2026-11-30 20:41:45",
+ "media": null
+}

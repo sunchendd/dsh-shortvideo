@@ -1,0 +1,10 @@
+# 视频看板 bundle：只读挂载 /boardview → 同一条 shortvideo 后端（默认 8099）。
+# 本插件不抢进程管理权：仅当端口空闲（没人管）时以 SV_VIEWER=1 只读兜底拉起。
+- insert:
+    - id: svboard
+      name: '@local/dsh-board'
+      config:
+        port: 8099
+        # 端口空闲时允许本插件兜底拉起只读后端（默认 true；false = 纯反代，后端没起就给提示页）
+        # spawnIfDown: false
+        # repo: /Users/sunchendong/Desktop/dsh-plugins/dsh-shortvideo

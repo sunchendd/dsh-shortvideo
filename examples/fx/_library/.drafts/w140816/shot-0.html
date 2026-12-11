@@ -1,0 +1,276 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<!-- fx-template land-hook：横屏首镜。玻璃数据卡 + 巨数卷动 + 对比条 + 标题蒙版显形 + 关键词琥珀划线 -->
+<style>
+html,body{margin:0;padding:0;width:1920px;height:1080px;overflow:hidden;background:#F7F8FA;
+  -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+:root{--bg:#F7F8FA;--accent:#30A2FF;--accent-d:#0E86E0;--accent-l:#9CCBFF;--amber:#FDB515;
+  --ink:#15171C;--dim:#5A6472;--faint:#9AA3B2;--line:#E3E7EE;--glass:rgba(255,255,255,.72)}
+#stage{position:relative;width:1920px;height:1080px;overflow:hidden;transform-origin:50% 50%;
+  font-family:-apple-system,"PingFang SC","Noto Sans SC","Helvetica Neue",Arial,sans-serif;color:var(--ink)}
+/* ---- 背景：微渐变 + 图纸网格 + 噪点 + 光斑（纯装饰层） ---- */
+#bg{position:absolute;inset:0;background:
+  
+  radial-gradient(1150px 740px at 88% -12%,rgba(48,162,255,.14),transparent 62%),
+  radial-gradient(980px 680px at -6% 112%,rgba(253,181,21,.12),transparent 58%),
+  linear-gradient(158deg,#FAFBFD 0%,#F4F6FA 46%,#EDF1F7 100%)}
+#grid{position:absolute;inset:0;background-image:
+  linear-gradient(to right,rgba(21,23,28,.032) 1px,transparent 1px),
+  linear-gradient(to bottom,rgba(21,23,28,.032) 1px,transparent 1px);
+  background-size:96px 96px;background-position:48px 48px}
+/* ---- 可选底图（BACKGROUND 参数）：原图 30% 叠在浅底上 + 上下浅色渐变遮罩保字区对比 ---- */
+#bgphoto{display:none;position:absolute;inset:0;background-size:cover;background-position:center;
+  opacity:.3;pointer-events:none}
+#bgveil{display:none;position:absolute;inset:0;pointer-events:none;background:
+  linear-gradient(180deg,rgba(247,248,250,.94) 0%,rgba(247,248,250,.42) 24%,
+                  rgba(247,248,250,.34) 55%,rgba(247,248,250,.88) 100%)}
+/* ---- 玻璃卡 ---- */
+.glass{background:#FFFFFF;
+  border:1px solid var(--line);border-radius:20px;
+  box-shadow:0 1px 2px rgba(21,23,28,.04),0 18px 44px rgba(21,23,28,.08),
+             inset 0 1px 0 rgba(255,255,255,.9)}
+/* ---- 胶囊标签 ---- */
+.tag{display:inline-flex;align-items:center;gap:10px;height:46px;padding:0 22px;border-radius:999px;
+  font-size:21px;font-weight:800;letter-spacing:.14em;color:var(--dim);
+  background:#FFFFFF;border:1px solid var(--line);white-space:nowrap}
+.tag.blue{background:var(--accent);border-color:var(--accent);color:#fff;
+  box-shadow:0 8px 20px rgba(48,162,255,.35)}
+.num{font-variant-numeric:tabular-nums}
+/* ---- 页眉（右侧 320px 让位给平台 AI 标识区，meta 超长省略） ---- */
+header{position:absolute;left:96px;right:320px;top:92px;display:flex;align-items:center;gap:24px;opacity:0}
+#meta{font-size:23px;font-weight:600;color:var(--dim);letter-spacing:.06em;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:1}
+#meta i{font-style:normal;color:var(--faint);margin:0 12px}
+/* ---- 左列：标题/副题/chips 流式排布（不写死槽位，长标题只会下推不会叠印） ---- */
+#leftcol{position:absolute;left:96px;top:236px;width:900px;display:flex;flex-direction:column;gap:40px}
+#title{width:900px;font-size:80px;line-height:1.32;
+  font-weight:800;letter-spacing:-.02em;text-wrap:balance}
+.tline{display:block;opacity:0;transform:translateY(24px)}
+.hl{position:relative;white-space:nowrap}
+.hl i{position:absolute;left:-2px;right:-2px;bottom:4px;height:14px;border-radius:7px;
+  background:linear-gradient(90deg,rgba(253,181,21,.9),rgba(253,181,21,.55));
+  transform:scaleX(0);transform-origin:left center;z-index:-1}
+#sub{display:flex;align-items:center;gap:18px;opacity:0;
+  transform:translateY(18px)}
+#sub b{width:34px;height:6px;border-radius:3px;background:var(--accent);transform:scaleX(0);
+  transform-origin:left center;flex:none}
+#sub span{font-size:31px;font-weight:700;color:var(--dim);letter-spacing:.04em;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+#chips{display:flex;gap:20px;flex-wrap:wrap}
+#chips .tag{opacity:0;transform:translateY(16px) scale(.92)}
+/* ---- 右列：玻璃数据卡 ---- */
+#hero{position:absolute;left:1080px;top:204px;width:744px;height:608px;padding:48px 52px;
+  box-sizing:border-box;opacity:0;transform:translateY(30px) scale(.96)}
+#hero .toprow{display:flex;align-items:center;justify-content:space-between}
+#bignum{margin-top:30px;display:flex;align-items:baseline;gap:8px}
+#bignum b{font-size:158px;font-weight:800;letter-spacing:-.03em;color:var(--accent);
+  font-variant-numeric:tabular-nums;line-height:1.15}
+#bignum em{font-style:normal;font-size:72px;font-weight:800;color:var(--amber);line-height:1.15}
+#biglabel{margin-top:34px;font-size:26px;font-weight:600;color:var(--dim);letter-spacing:.05em;
+  opacity:0;transform:translateY(12px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#bars{margin-top:44px}
+.brow{display:flex;align-items:center;gap:18px;margin-top:22px;opacity:0;transform:translateX(-16px)}
+.brow .lb{width:190px;font-size:24px;font-weight:700;color:var(--dim);white-space:nowrap}
+.brow .track{flex:1;height:20px;border-radius:10px;background:rgba(21,23,28,.06);overflow:hidden}
+.brow .fill{height:100%;border-radius:10px;transform:scaleX(0);transform-origin:left center}
+.brow .fill.dim{background:linear-gradient(90deg,#B9C2CF,#9AA3B2)}
+.brow .fill.acc{background:linear-gradient(90deg,var(--accent-l),var(--accent))}
+.brow .val{width:96px;text-align:right;font-size:28px;font-weight:800;font-variant-numeric:tabular-nums}
+.brow .val.dim2{color:var(--faint)}
+.brow .val.acc2{color:var(--accent)}
+#hfoot{margin-top:40px;padding-top:26px;border-top:1px solid var(--line);display:flex;
+  justify-content:space-between;font-size:22px;font-weight:600;color:var(--dim);opacity:0}
+#hfoot b{color:var(--ink);font-weight:800}
+#hfoot span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+/* ---- 装饰：粒子 + 底部圆点 ---- */
+#particles{position:absolute;inset:0;pointer-events:none}
+.pd{position:absolute;left:0;top:0;border-radius:50%;will-change:transform,opacity}
+#dots{position:absolute;left:96px;top:884px;display:flex;gap:12px;opacity:0}
+#dots i{width:10px;height:10px;border-radius:50%;background:var(--line)}
+#dots i.on{background:var(--accent)}
+
+/* 合成器提升：动效元素不随帧重光栅化（4K 逐帧截屏的稳定性关键） */
+header,.tag,.tline,#sub,#hero,#dots i,.brow{will-change:transform,opacity}
+#bigv,#biglabel,#hfoot,.vrow b{will-change:transform,opacity}
+</style></head>
+<body>
+<div id="stage">
+  <div id="bg" data-audit-ignore></div><div id="bgphoto" data-audit-ignore></div><div id="bgveil" data-audit-ignore></div><div id="grid" data-audit-ignore></div>
+      <header>
+    <span class="tag blue" id="kick">间歇性断食科普</span>
+    <span id="meta">横屏科普 · 系列01</span>
+  </header>
+  <div id="leftcol">
+    <div id="title"></div>
+    <div id="sub"><b></b><span>关键不是饿，是胰岛素降下来了</span></div>
+    <div id="chips"></div>
+  </div>
+  <div class="glass" id="hero">
+    <div class="toprow">
+      <span class="tag blue">16:8</span>
+      <span class="tag" id="srctag">来源：NEJM 2019 综述</span>
+    </div>
+    <div id="bignum"><b id="bigv">0.0</b><em>小时</em></div>
+    <div id="biglabel">断食窗口</div>
+    <div id="bars">
+      <div class="brow"><span class="lb">进食期胰岛素</span><div class="track"><div class="fill dim" id="f1"></div></div><span class="val dim2 num">100</span></div>
+      <div class="brow"><span class="lb">断食16小时</span><div class="track"><div class="fill acc" id="f2"></div></div><span class="val acc2 num">35</span></div>
+    </div>
+    <div id="hfoot"><span><b>进食期：胰岛素高，脂肪被储存</b> 断食期：胰岛素低，脂肪被动员</span><span>Δ 胰岛素下降65%</span></div>
+  </div>
+  <div id="dots"><i class="on"></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+  <div id="particles" data-audit-ignore></div>
+</div>
+<script>
+// 确定性动效：seek(t) 只依赖 t；禁 rAF / Date.now / CSS animation 自动播放。
+const TITLE = "16小时不吃饭，反而更瘦？";       // 可含 <br> 分行
+const HL = "反而更瘦";
+const CHIPS = ["不挨饿节食", "激素换挡", "燃脂窗口"];
+const BIG = 16;
+const BIG_DEC = 0;
+const DURATION = 6.0;
+
+// 可选底图：BACKGROUND = 项目根相对路径（或 file:/// 绝对路径），留空保持纯色底
+const BG = "深空蓝渐变";
+if (BG) {
+  // 项目根 = 去掉 examples/fx/<slug>/<file> 后缀的 location；相对路径从根解析
+  const root = location.href.replace(/examples\/fx\/[^/]+\/[^/?#]+$/, "");
+  const bgurl = /^(file:|\/|https?:)/.test(BG) ? BG : new URL(BG, root).href;
+  const ph = document.getElementById("bgphoto");
+  ph.style.backgroundImage = 'url("' + bgurl + '")';
+  ph.style.display = "block";
+  document.getElementById("bgveil").style.display = "block";
+}
+
+const clamp01 = p => Math.min(1, Math.max(0, p));
+const eo3 = p => 1 - Math.pow(1 - p, 3);
+const eio = p => p < .5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
+const spring = p => { p = clamp01(p); return 1 + 2.2 * Math.pow(p - 1, 3) + 1.2 * Math.pow(p - 1, 2); };
+const fmt = (v, d) => v.toFixed(d).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+
+// 标题：按 <br> 分行 → 整行淡入上浮（不裁切）+ 关键词琥珀划线
+const titleBox = document.getElementById("title");
+const lineEls = [];
+TITLE.split(/<br\s*\/?>/i).forEach(line => {
+  const inner = document.createElement("span"); inner.className = "tline";
+  let mark = null;
+  if (HL && line.indexOf(HL) >= 0) {
+    const pre = document.createTextNode(line.slice(0, line.indexOf(HL)));
+    mark = document.createElement("span"); mark.className = "hl";
+    mark.appendChild(document.createTextNode(HL));
+    const bar = document.createElement("i"); mark.appendChild(bar);
+    const post = document.createTextNode(line.slice(line.indexOf(HL) + HL.length));
+    inner.appendChild(pre); inner.appendChild(mark); inner.appendChild(post);
+  } else inner.appendChild(document.createTextNode(line));
+  titleBox.appendChild(inner);
+  lineEls.push({ line: inner, bar: mark ? mark.querySelector("i") : null, mark });
+});
+// 底部要点 chips
+const chipsBox = document.getElementById("chips");
+CHIPS.forEach(c => { const s = document.createElement("span"); s.className = "tag"; s.textContent = c; chipsBox.appendChild(s); });
+const chipEls = [...chipsBox.children];
+// 粒子（位置是 t 的解析函数，xorshift 种子固定）
+const pBox = document.getElementById("particles");
+const prand = (n => () => { n ^= n << 13; n ^= n >>> 17; n ^= n << 5; n >>>= 0; return n / 4294967296; })(7758);
+const parts = [];
+for (let i = 0; i < 16; i++) {
+  const d = document.createElement("div"); d.className = "pd";
+  const r = 3 + prand() * 4; d.style.width = r + "px"; d.style.height = r + "px";
+  d.style.background = prand() > .78 ? "rgba(253,181,21,.9)" : "rgba(48,162,255,.9)";
+  pBox.appendChild(d);
+  parts.push({ el: d, x0: prand() * 100, y0: prand() * 100, vy: .55 + prand() * .8,
+               ax: .7 + prand() * 1.2, w1: .35 + prand() * .45, p1: prand() * 6.28,
+               w2: .6 + prand() * .8, p2: prand() * 6.28 });
+}
+
+const stage = document.getElementById("stage");
+const headerEl = document.querySelector("header");
+const kick = document.getElementById("kick");
+const meta = document.getElementById("meta");
+const sub = document.getElementById("sub"), subBar = sub.querySelector("b");
+const hero = document.getElementById("hero");
+const bigv = document.getElementById("bigv");
+const biglabel = document.getElementById("biglabel");
+const f1 = document.getElementById("f1"), f2 = document.getElementById("f2");
+const browEls = [...document.querySelectorAll(".brow")];
+const hfoot = document.getElementById("hfoot");
+const dots = document.getElementById("dots");
+
+window.__fx = { duration: DURATION, seek(t) {
+  // 连续型写手统一 15Hz 量化：奇数帧零失效，降低 4K 软件合成压力（结果仍只依赖 t）
+  const tq = Math.floor(t * 15) / 15;
+  // ---- 结尾 15%：全画面极缓呼吸，防静止 ----
+  const bp = clamp01((t - DURATION * .85) / (DURATION * .15));
+  stage.style.transform = "scale(" + (1 + .012 * eio(bp)).toFixed(5) + ")";
+  // 页眉：kicker 弹入 + meta 淡入
+  const kp = spring(clamp01((t - .05) / .5));
+  kick.style.opacity = clamp01((t - .05) / .3);
+  kick.style.transform = "scale(" + (.86 + .14 * kp).toFixed(4) + ")";
+  const mp = eo3(clamp01((t - .22) / .5));
+  meta.style.opacity = (mp * .95).toFixed(3);
+  headerEl.style.opacity = eo3(clamp01((t - .05) / .4)).toFixed(3);
+  // 标题：逐行整体淡入上浮（stagger 90ms，无裁切）+ 关键词划线扫出
+  lineEls.forEach((L, i) => {
+    const p = eo3(clamp01((t - .16 - i * .09) / .4));
+    L.line.style.opacity = p.toFixed(3);
+    L.line.style.transform = "translateY(" + (24 * (1 - p)).toFixed(2) + "px)";
+    if (L.bar) {
+      const bp2 = eo3(clamp01((t - .16 + .42 - i * .09) / .5));
+      L.bar.style.transform = "scaleX(" + bp2.toFixed(4) + ")";
+    }
+  });
+  // 副题：短杠先扫，文字再浮
+  const sb = eo3(clamp01((t - .52) / .4));
+  subBar.style.transform = "scaleX(" + sb.toFixed(4) + ")";
+  const sp = eo3(clamp01((t - .62) / .5));
+  sub.style.opacity = sp.toFixed(3);
+  sub.style.transform = "translateY(" + (18 * (1 - sp)).toFixed(2) + "px)";
+  // chips 逐个弹入
+  chipEls.forEach((el, i) => {
+    const p = spring(clamp01((t - .78 - i * .08) / .5));
+    el.style.opacity = clamp01((t - .78 - i * .08) / .3).toFixed(3);
+    el.style.transform = "translateY(" + (16 * (1 - clamp01((t - .78 - i * .08) / .5))).toFixed(2) +
+      "px) scale(" + (.92 + .08 * p).toFixed(4) + ")";
+  });
+  // 右侧玻璃卡：spring 浮入
+  const hp = spring(clamp01((t - .4) / .7));
+  hero.style.opacity = clamp01((t - .4) / .4).toFixed(3);
+  hero.style.transform = "translateY(" + (30 * (1 - clamp01((t - .4) / .7))).toFixed(2) +
+    "px) scale(" + (.96 + .04 * hp).toFixed(4) + ")";
+  // 主数：0.8s 起卷 1.2s，easeOutCubic
+  const np = eo3(clamp01((t - .8) / 1.2));
+  bigv.textContent = fmt(BIG * np, BIG_DEC);
+  const bl = eo3(clamp01((t - 1.6) / .5));
+  biglabel.style.opacity = bl.toFixed(3);
+  biglabel.style.transform = "translateY(" + (12 * (1 - bl)).toFixed(2) + "px)";
+  // 对比条：1.4s / 1.55s 相继长出（宽度比例用 token）
+  const w1 = eo3(clamp01((t - 1.4) / .8)), w2 = eo3(clamp01((t - 1.55) / .9));
+  f1.style.transform = "scaleX(" + (w1 * 100).toFixed(4) + ")";
+  f2.style.transform = "scaleX(" + (w2 * 35).toFixed(4) + ")";
+  browEls.forEach((el, i) => {
+    const p = eo3(clamp01((t - 1.4 - i * .15) / .5));
+    el.style.opacity = p.toFixed(3);
+    el.style.transform = "translateX(" + (16 * (1 - p)).toFixed(2) + "px)";
+  });
+  const fp = eo3(clamp01((t - 2.2) / .6));
+  hfoot.style.opacity = fp.toFixed(3);
+  // 底部装饰点：第 2.4s 后依次点亮（纯装饰）
+  [...dots.children].forEach((d, i) => {
+    const p = clamp01((t - 2.4 - i * .1) / .3);
+    d.style.opacity = (.35 + .65 * p).toFixed(3);
+  });
+  const dp = eo3(clamp01((t - 2.4) / .6));
+  dots.style.opacity = dp.toFixed(3);
+  // 粒子漂移（解析函数；位移钳制在画布内，审计不越界）
+  for (const p of parts) {
+    const y = ((p.y0 - tq * p.vy) % 100 + 100) % 100;
+    const x = p.x0 + Math.sin(tq * p.w1 + p.p1) * p.ax;
+    const px = Math.min(1908, Math.max(8, x / 100 * 1920));
+    let py = Math.min(1064, Math.max(8, y / 100 * 1080));
+    if (px > 1655 && py < 175) py = 175;   // 避让右上角 AI 配音角标区
+    p.el.style.transform = "translate3d(" + px.toFixed(1) + "px," + py.toFixed(1) + "px,0)";
+    p.el.style.opacity = (.10 + .16 * (0.5 + 0.5 * Math.sin(tq * p.w2 + p.p2))).toFixed(3);
+  }
+}};
+</script>
+</body></html>

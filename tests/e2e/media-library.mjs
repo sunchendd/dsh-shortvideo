@@ -109,7 +109,9 @@ try {
   await page.keyboard.press('Escape'); await page.waitForTimeout(200);
 
   // ---- 6. 空白处右键菜单（上传/新建文件夹/刷新）----
-  await page.locator('#tabLib').click({ button: 'right', position: { x: 700, y: 500 } });
+  // 用 dispatchEvent 直打 #tabLib：固定坐标右键会随素材墙内容多少落到卡片上
+  // （素材 12 张和 14 张时 (700,500) 命中的东西不一样），断言本意只看菜单项齐全。
+  await page.locator('#tabLib').dispatchEvent('contextmenu');
   await page.waitForTimeout(250);
   const blankItems = (await page.locator('#ctxmenu .ctxitem .lb').allTextContents()).join('|');
   ok(`空白菜单齐全（${blankItems.slice(0, 40)}）`, blankItems.includes('刷新') && blankItems.includes('新建文件夹'));

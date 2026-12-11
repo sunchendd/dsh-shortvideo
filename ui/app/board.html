@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>视频看板 · 只读</title>
+<style>
+  :root{
+    --bg:#0b0f16; --bg2:#111726; --bg3:#161e30; --line:#232d42;
+    --ink:#e8eef9; --ink2:#93a0b8; --ink3:#5f6b80;
+    --acc:#3de8ff; --ok:#54e0a8; --warn:#ffc26e; --bad:#ff5b85;
+    font-synthesis: none;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{margin:0;background:var(--bg);color:var(--ink);
+       font:13px/1.6 -apple-system,"PingFang SC","Noto Sans SC",sans-serif;
+       display:flex;flex-direction:column;min-width:0;min-height:0}
+  header{padding:14px 20px 10px;border-bottom:1px solid var(--line);flex:none;
+         display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+  header h1{font-size:15px;margin:0;font-weight:800;letter-spacing:.02em}
+  header .sub{color:var(--ink3);font-size:11px}
+  .stats{color:var(--ink2);font-size:12px;display:flex;gap:14px}
+  .stats b{color:var(--ink);font-weight:700}
+  .spacer{flex:1}
+  .filters{display:flex;gap:6px}
+  .filters button, input[type=search]{
+    font:12px/1 inherit;color:var(--ink2);background:var(--bg2);border:1px solid var(--line);
+    border-radius:8px;padding:7px 11px;cursor:pointer}
+  .filters button.on{color:#062028;background:var(--acc);border-color:var(--acc);font-weight:700}
+  input[type=search]{width:170px;color:var(--ink);outline:none}
+  input[type=search]:focus{border-color:var(--acc)}
+  main{flex:1;overflow:auto;padding:16px 20px 40px;min-height:0}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:14px}
+  .card{background:var(--bg2);border:1px solid var(--line);border-radius:12px;padding:12px;
+        display:flex;gap:12px;cursor:pointer;position:relative}
+  .card:hover{border-color:#33415e}
+  .card .thumb{width:76px;height:101px;border-radius:8px;background:var(--bg3);flex:none;
+               object-fit:cover;border:1px solid var(--line)}
+  .card .meta{min-width:0;flex:1}
+  .slug{font:11px/1.2 ui-monospace,Menlo,monospace;color:var(--ink3)}
+  .title{font-size:13.5px;font-weight:700;margin:3px 0 8px;
+         white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .stages{display:flex;gap:4px}
+  .stages i{font:10.5px/1 inherit;font-style:normal;padding:4px 7px;border-radius:5px;
+            background:var(--bg3);color:var(--ink3);border:1px solid transparent}
+  .stages i.on{color:#062028;background:var(--ok);border-color:var(--ok);font-weight:700}
+  .stages i.half{color:var(--warn);border-color:var(--warn)}
+  .dur{position:absolute;right:12px;top:12px;color:var(--ink3);font:10.5px ui-monospace,monospace}
+  .empty{color:var(--ink3);text-align:center;padding:60px 0}
+  /* ---- 抽屉：单条工程详情 ---- */
+  .drawer{position:fixed;inset:0;background:rgba(4,7,12,.62);display:none;z-index:20}
+  .drawer.open{display:block}
+  .sheet{position:absolute;top:0;right:0;bottom:0;width:min(720px,94vw);background:var(--bg);
+         border-left:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+  .sheet header{flex:none;display:flex;align-items:center;gap:10px}
+  .sheet header h2{font-size:14px;margin:0;flex:1;min-width:0;overflow:hidden;
+                   text-overflow:ellipsis;white-space:nowrap}
+  .sheet header .x{cursor:pointer;color:var(--ink2);border:1px solid var(--line);
+                   border-radius:8px;padding:6px 10px;background:var(--bg2);font-size:12px}
+  .sheet body2{flex:1;overflow:auto;padding:16px 20px 40px;min-height:0;display:block}
+  .sheet section{margin-bottom:22px}
+  .sheet section h3{font-size:12px;color:var(--ink2);margin:0 0 8px;font-weight:700;
+                    letter-spacing:.04em}
+  video{width:100%;max-height:420px;border-radius:10px;background:#000;border:1px solid var(--line)}
+  .covers{display:flex;gap:8px;flex-wrap:wrap}
+  .covers img{height:150px;border-radius:8px;border:1px solid var(--line)}
+  .covers img.broken{display:none}
+  pre{margin:0;background:var(--bg2);border:1px solid var(--line);border-radius:10px;
+      padding:12px;font:11.5px/1.7 ui-monospace,Menlo,monospace;color:var(--ink2);
+      white-space:pre-wrap;word-break:break-all;max-height:420px;overflow:auto}
+  pre.rpt{font-family:inherit;color:var(--ink);font-size:12.5px;white-space:pre-wrap}
+  .hint{color:var(--ink3);font-size:11.5px;margin-top:4px}
+  .live{display:inline-flex;align-items:center;gap:6px;color:var(--ink3);font-size:11px}
+  .live i{width:7px;height:7px;border-radius:50%;background:var(--ok);display:inline-block}
+</style>
+</head>
+<body>
+<header>
+  <h1>视频看板</h1>
+  <span class="sub">只读 · 制作请对 DSH agent 说</span>
+  <div class="stats" id="stats"></div>
+  <div class="spacer"></div>
+  <div class="filters">
+    <input type="search" id="q" placeholder="搜标题 / slug">
+    <button data-f="all" class="on">全部</button>
+    <button data-f="done">有成片</button>
+    <button data-f="todo">未完成</button>
+  </div>
+  <span class="live" id="live"><i></i><span id="tick">—</span></span>
+</header>
+<main><div class="grid" id="grid"></div><div class="empty" id="empty" hidden>没有匹配的项目</div></main>
+
+<div class="drawer" id="drawer">
+  <div class="sheet">
+    <header>
+      <h2 id="dTitle">—</h2>
+      <span class="live"><i></i>agent.log 3s 自动刷新</span>
+      <span class="x" onclick="closeDrawer()">关闭 Esc</span>
+    </header>
+    <body2>
+      <section><h3>成片</h3><video id="dVideo" controls preload="metadata"></video>
+        <div class="hint" id="dVideoHint"></div></section>
+      <section><h3>封面（发布首选 cover_short）</h3><div class="covers" id="dCovers"></div></section>
+      <section id="dFxSect" hidden><h3>fx 截帧（渲染时实时增长）</h3><pre id="dFx">—</pre></section>
+      <section><h3>agent 日志（sv run 实时写入）</h3><pre id="dLog">（还没有日志）</pre></section>
+      <section><h3>门禁报告（sv report）</h3><pre class="rpt" id="dReport">（还没有报告）</pre></section>
+    </body2>
+  </div>
+</div>
+
+<script>
+"use strict";
+const STAGES = [["script","脚本"],["render","成片"],["assets","物料"],["qa","质检"],["deliver","发布"]];
+let ROWS = [], filter = "all", kw = "", current = null, logTimer = null;
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+
+async function jget(url){ const r = await fetch(url); if(!r.ok) throw new Error(url+": "+r.status); return r.json(); }
+
+async function poll(){
+  try{
+    const d = await jget("/api/projects");
+    ROWS = d.projects || [];
+    render();
+    $("tick").textContent = "已刷新 " + new Date().toLocaleTimeString("zh-CN",{hour12:false});
+  }catch(e){ $("tick").textContent = "后端没响应（sv app 启动）"; }
+}
+
+function render(){
+  const done = ROWS.filter(r => r.stages && r.stages.render).length;
+  const qaOk = ROWS.filter(r => r.stages && r.stages.qa).length;
+  $("stats").innerHTML =
+    `<span>项目 <b>${ROWS.length}</b></span><span>有成片 <b>${done}</b></span>` +
+    `<span>过质检 <b>${qaOk}</b></span>`;
+  const kwL = kw.trim().toLowerCase();
+  const list = ROWS.filter(r => {
+    if (filter === "done" && !(r.stages && r.stages.render)) return false;
+    if (filter === "todo" && (r.stages && r.stages.render)) return false;
+    if (kwL && !((r.title||"") + r.slug).toLowerCase().includes(kwL)) return false;
+    return true;
+  }).sort((a,b) => (b.stages.render - a.stages.render) || b.slug.localeCompare(a.slug));
+  $("empty").hidden = list.length > 0;
+  $("grid").innerHTML = list.map(r => {
+    const st = r.stages || {};
+    const chips = STAGES.map(([k, name]) => {
+      const on = st[k] ? " on" : "";
+      return `<i class="${on.trim()}" title="${name}${st[k] ? " ✓" : ""}">${name}</i>`;
+    }).join("");
+    const nDone = STAGES.filter(([k]) => st[k]).length;
+    const half = (nDone > 0 && nDone < 5) ? " half" : "";
+    return `<div class="card" onclick="openDrawer('${esc(r.slug)}')">
+      <img class="thumb" src="/files/${esc(r.slug)}/cover_short.png"
+           onerror="this.style.visibility='hidden'">
+      <div class="meta">
+        <div class="slug">${esc(r.slug)}</div>
+        <div class="title">${esc(r.title || r.slug)}</div>
+        <div class="stages${half}">${chips}</div>
+      </div>
+      <div class="dur">${nDone}/5</div>
+    </div>`;
+  }).join("");
+}
+
+/* ---- 详情抽屉 ---- */
+function openDrawer(slug){
+  current = slug;
+  const row = ROWS.find(r => r.slug === slug) || {};
+  $("dTitle").textContent = `${row.title || slug} · ${slug}`;
+  $("drawer").classList.add("open");
+  $("dVideo").src = `/files/${slug}/${slug}.mp4`;
+  $("dVideoHint").textContent = row.stages && row.stages.render
+    ? "" : "还没有成片 —— 对 DSH 说「sv run " + slug + "」让它跑起来";
+  $("dCovers").innerHTML = ["cover_short","cover_editorial","cover_blueprint","cover_cinematic","cover_9x16","summary"]
+    .map(n => `<img src="/files/${slug}/${n}.png" class="broken"
+                   onerror="this.classList.add('broken')" title="${n}">`).join("");
+  refreshLog(slug); refreshReport(slug); refreshFx(slug);
+  clearInterval(logTimer);
+  logTimer = setInterval(() => { if(current === slug){ refreshLog(slug); refreshFx(slug); } }, 3000);
+}
+function closeDrawer(){
+  $("drawer").classList.remove("open");
+  $("dVideo").pause(); $("dVideo").src = "";
+  clearInterval(logTimer); current = null;
+}
+async function refreshFx(slug){
+  try{
+    const d = await jget(`/api/fxprogress?slug=${encodeURIComponent(slug)}`);
+    const shots = d.shots || {};
+    const keys = Object.keys(shots);
+    if (!keys.length){ $("dFxSect").hidden = true; return; }
+    $("dFxSect").hidden = false;
+    $("dFx").textContent = keys.map(k => {
+      const s = shots[k];
+      const live = s.age !== null && s.age < 30 ? " 🟢截帧中" : "";
+      return `${k}: ${s.frames} 帧 · 最近写入 ${s.age ?? "?"}s 前${live}`;
+    }).join("\n");
+  }catch{ $("dFxSect").hidden = true; }
+}
+async function refreshLog(slug){
+  try{
+    const d = await jget(`/api/agentlog?slug=${encodeURIComponent(slug)}&lines=300`);
+    $("dLog").textContent = d.exists ? (d.lines.join("\n") || "（空）") : "（还没有日志：sv run " + slug + "）";
+    $("dLog").scrollTop = $("dLog").scrollHeight;
+  }catch{ $("dLog").textContent = "（读取失败）"; }
+}
+async function refreshReport(slug){
+  try{
+    const d = await jget(`/api/report?slug=${encodeURIComponent(slug)}`);
+    $("dReport").textContent = d.exists ? d.markdown : "（还没有报告：sv report " + slug + "）";
+  }catch{ $("dReport").textContent = "（读取失败）"; }
+}
+
+/* ---- 过滤/搜索 ---- */
+document.querySelectorAll(".filters button").forEach(b => {
+  b.onclick = () => {
+    document.querySelectorAll(".filters button").forEach(x => x.classList.remove("on"));
+    b.classList.add("on"); filter = b.dataset.f; render();
+  };
+});
+$("q").oninput = (e) => { kw = e.target.value; render(); };
+document.addEventListener("keydown", e => { if(e.key === "Escape") closeDrawer(); });
+$("drawer").addEventListener("click", e => { if(e.target === $("drawer")) closeDrawer(); });
+
+poll();
+setInterval(poll, 5000);
+</script>
+</body>
+</html>

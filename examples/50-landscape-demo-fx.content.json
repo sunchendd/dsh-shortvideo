@@ -1,0 +1,173 @@
+{
+  "title": "vLLM 五倍吞吐拆解（fx 模板版）",
+  "subtitle": "",
+  "theme": "midnight",
+  "voice": {
+    "preset": "yunxi"
+  },
+  "fps": 30,
+  "size": [
+    1920,
+    1080
+  ],
+  "orientation": "landscape",
+  "lead_in": 0.0,
+  "tail": 0.4,
+  "disclosure": "AI 语音合成配音；画面为 HTML 动效截帧",
+  "bgm": {
+    "style": "pulse"
+  },
+  "cover": {
+    "kicker": "推理工程",
+    "serial": "",
+    "headline": [
+      "吞吐差五倍",
+      "显存先算清"
+    ],
+    "highlight": [
+      "五倍"
+    ],
+    "sub": "横屏 fx 模板样片",
+    "tags": [
+      "#vLLM",
+      "#推理优化",
+      "#工程实践"
+    ],
+    "cta": "看到最后 →"
+  },
+  "shots": [
+    {
+      "id": "hook",
+      "min_dur": 4.5,
+      "mood": "hook",
+      "narration": "同一份模型，吞吐差出五倍。为什么？",
+      "emphasis": [
+        "五倍"
+      ],
+      "deck_hint": "fx land-hook：玻璃数据卡首镜"
+    },
+    {
+      "id": "rule",
+      "min_dur": 5.4,
+      "mood": "rule",
+      "narration": "显存碎片吃掉三成七，分页注意力把它清到零。",
+      "emphasis": [
+        "清到零"
+      ],
+      "deck_hint": "fx land-table：显存对比表"
+    },
+    {
+      "id": "insight",
+      "min_dur": 4.6,
+      "mood": "explain",
+      "narration": "五个版本里，吞吐从一倍爬到五点二倍。",
+      "emphasis": [
+        "五点二倍"
+      ],
+      "deck_hint": "fx land-chart：吞吐爬坡折线"
+    },
+    {
+      "id": "deep",
+      "min_dur": 5.7,
+      "mood": "explain",
+      "narration": "前缀命中七成，重复的系统提示词只算一次。",
+      "emphasis": [
+        "只算一次"
+      ],
+      "deck_hint": "fx land-split：环形命中率 + 三场景"
+    },
+    {
+      "id": "reveal",
+      "min_dur": 6.0,
+      "mood": "reveal",
+      "narration": "请求先查页表，GPU 按块取缓存，碎片无处藏身。",
+      "emphasis": [
+        "按块"
+      ],
+      "deck_hint": "fx land-diagram：请求→页表→分页注意力→GPU"
+    },
+    {
+      "id": "mix",
+      "min_dur": 4.5,
+      "mood": "reveal",
+      "narration": "过去九个点的碎片，就是白扔掉的显存。",
+      "emphasis": [
+        "白扔"
+      ],
+      "deck_hint": "fx land-donut：显存构成环形图"
+    },
+    {
+      "id": "solve",
+      "min_dur": 5.1,
+      "mood": "win",
+      "narration": "三步落地：升版本、开分页、盯住碎片率。",
+      "emphasis": [
+        "三步"
+      ],
+      "deck_hint": "fx land-iconcallout：三步卡"
+    },
+    {
+      "id": "win",
+      "min_dur": 7.6,
+      "mood": "win",
+      "narration": "上线之后：尾延迟降一成二，吞吐翻五倍。你怎么看？评论区聊聊。",
+      "emphasis": [
+        "翻五倍"
+      ],
+      "deck_hint": "fx land-kpi：三指标盘"
+    }
+  ],
+  "transition": {
+    "type": "fade",
+    "dur": 0.24
+  },
+  "publish_title": "vLLM 五倍吞吐拆解（fx 模板版）",
+  "kernel": "基线：连续 KV 分配在长上下文/并发下产生外部碎片，vLLM 论文实测浪费 60-80%（本片取保守 37%）；PagedAttention 按固定大小 block 分页，碎片趋近 0。吞吐提升 5.2× 来自 vLLM 官方论文（Kwon et al. 2023, SOSP）图 8：v0.1→v0.5 相对基线 1×→5.2×。P99 -12%、峰值显存 -9% 为演示数据（样片，非实测）。",
+  "refs": [
+    "Efficient Memory Management for Large Language Model Serving with PagedAttention (SOSP 2023)",
+    "vLLM 官方博客：prefix caching 命中率 60-80%",
+    "样片中 P99/显存为演示占位数据"
+  ],
+  "deck": {
+    "hook": {
+      "kind": "fx",
+      "template": "land-hook",
+      "params": {}
+    },
+    "rule": {
+      "kind": "fx",
+      "template": "land-table",
+      "params": {}
+    },
+    "insight": {
+      "kind": "fx",
+      "template": "land-chart",
+      "params": {}
+    },
+    "deep": {
+      "kind": "fx",
+      "template": "land-split",
+      "params": {}
+    },
+    "reveal": {
+      "kind": "fx",
+      "template": "land-diagram",
+      "params": {}
+    },
+    "mix": {
+      "kind": "fx",
+      "template": "land-donut",
+      "params": {}
+    },
+    "solve": {
+      "kind": "fx",
+      "template": "land-iconcallout",
+      "params": {}
+    },
+    "win": {
+      "kind": "fx",
+      "template": "land-kpi",
+      "params": {}
+    }
+  }
+}

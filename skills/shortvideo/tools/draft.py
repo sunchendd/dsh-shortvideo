@@ -258,11 +258,23 @@ def build_draft(req: dict) -> dict:
     portrait = orient in ("portrait", "vertical", "9:16")
     if not landscape and not portrait:
         landscape = True  # 未知值按横屏处理，与默认一致
+    # 默认配音：FishSpeech 本地克隆·小智台湾腔（2026-11-09 定稿）。
+    # 传 --voice <preset名>（如 xiaoxiao/yunxi）回退旧引擎。
+    _v = (req.get("voice") or "").strip()
+    if _v:
+        _voice = {"preset": _v}
+    else:
+        _voice = {
+            "engine": "fish",
+            "ref_file": "assets/xiaozhi_tw.wav",
+            "ref_text": "哈啰啊，我是小智啦，声音好听的台湾女孩一枚，超开心认识你耶，最近在忙啥，别忘了给我来点有趣的料哦，我超爱听八卦的啦",
+            "temperature": 0.7, "top_p": 0.7,
+        }
     cfg = {
         "title": title,
         "subtitle": str(req.get("sub") or "").strip(),
         "theme": req.get("theme") or "midnight",
-        "voice": {"preset": req.get("voice") or "yunxi"},
+        "voice": _voice,
         "fps": 30,
         "size": [1920, 1080] if landscape else [1080, 1920],
         "orientation": "landscape" if landscape else "portrait",

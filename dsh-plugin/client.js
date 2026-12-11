@@ -44,9 +44,10 @@ window.__ModuleLoader__.load({
       .dshShorts {
         height: 100%; box-sizing: border-box; display: flex; min-height: 0; min-width: 0;
         overflow: hidden;
-        background: var(--dsw-alias-bg-base, #0b0d10);
+        /* 不给底色：页面自己有主题背景（默认浅色），兜底深色会在浅色页面加载前闪一帧黑 */
+        background: transparent;
       }
-      .dshShortsFrame { flex: 1; min-width: 0; min-height: 0; border: 0; background: #0b0d10; }
+      .dshShortsFrame { flex: 1; min-width: 0; min-height: 0; border: 0; background: transparent; }
       .dshShortsEmpty {
         flex: 1; display: grid; place-content: center; gap: 10px;
         text-align: center; padding: 30px;

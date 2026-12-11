@@ -4,50 +4,78 @@
 <style>
   html,body{margin:0;padding:0;overflow:hidden;background:var(--bg);
     -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
-  :root{--bg:#04060E;--accent:#3DE8FF;--amber:#FFC22E;--ink:#D6E0F0;--dim:#7E8FAC;--line:#D6E0F014;--panel:rgba(18,25,43,.66);--bright:#F2F7FF}
+  :root{--bg:#04060E;--accent:#3DE8FF;--amber:#FFC22E;--ink:#D6E0F0;--dim:#8CA0BE;--line:#D6E0F026;--panel:rgba(22,31,54,.72);--bright:#F2F7FF}
   #stage{position:relative;width:100vw;height:100vh;font-family:"Helvetica Neue",Helvetica,
          Arial,-apple-system,"PingFang SC","Noto Sans SC",sans-serif;color:var(--ink)}
+  /* 底层 1：极光三晕（青/靛），位置由 seek(t) 缓慢漂移——大数字页也要有环境光 */
+  #aurora{position:absolute;inset:-12vw;
+    background:radial-gradient(40vw 32vh at 50% 24%, rgba(61,232,255,.18), transparent 62%),
+               radial-gradient(44vw 34vh at 20% 74%, rgba(86,110,220,.26), transparent 64%),
+               radial-gradient(36vw 28vh at 84% 62%, rgba(61,232,255,.14), transparent 60%)}
+  /* 底层 2：发丝网格（双向，提亮一档） */
   #bgGrid{position:absolute;inset:0;
-    background-image:linear-gradient(to bottom,rgba(21,23,28,.03) 1px,transparent 1px);
-    background-size:100% calc(100vh/9)}
-  header{position:absolute;left:5vw;right:24vw;top:5vh;display:flex;align-items:center;gap:1vw;
+    background-image:linear-gradient(to right,rgba(214,224,240,.06) 1px,transparent 1px),
+                     linear-gradient(to bottom,rgba(214,224,240,.045) 1px,transparent 1px);
+    background-size:calc(100vw/16) calc(100vh/9)}
+  /* 底层 3：暗角（压住极光/网格的边缘，中心更亮，安全区回到底色） */
+  #vignette{position:absolute;inset:0;
+    background:radial-gradient(120vw 90vh at 50% 42%, rgba(10,14,26,0) 42%, rgba(2,3,8,.5) 100%)}
+  header{position:absolute;left:9vw;right:24vw;top:5vh;display:flex;align-items:center;gap:1vw;
          font-weight:600;font-size:2.2vh;color:var(--dim)}
   .chip{display:inline-block;padding:.8vh 1.1vh;border-radius:.6vh;font-weight:800;
         font-size:2.1vh;letter-spacing:.12em;transform:scale(.7);opacity:0}
-  .chip.blue{background:var(--accent);color:#fff}
+  .chip.blue{background:var(--accent);color:#fff;box-shadow:0 0 20px rgba(61,232,255,.55)}
   .chip.ghost{border:1px solid var(--line);color:var(--dim);background:var(--panel);letter-spacing:.05em;backdrop-filter:blur(6px)}
   .grow{flex:1}
   /* 主数：中等字号，左右各留出标注空间 */
   #num{position:absolute;left:0;right:0;top:26vh;text-align:center;font-weight:800;
        font-size:15.5vh;line-height:1;letter-spacing:-.028em;font-variant-numeric:tabular-nums;
+       text-shadow:0 0 18px rgba(61,232,255,.42),0 0 56px rgba(61,232,255,.22);
        opacity:0;transform:translateY(2vh)}
-  #num .suffix{color:var(--accent);font-size:9vh;font-weight:800;margin-left:.8vh}
+  #num .suffix{color:var(--accent);font-size:9vh;font-weight:800;margin-left:.8vh;
+       text-shadow:0 0 16px rgba(61,232,255,.5)}
   #label{position:absolute;left:0;right:0;top:42.5vh;text-align:center;font-weight:800;
-         font-size:3.8vh;opacity:0;transform:translateY(1.4vh)}
+         font-size:3.8vh;opacity:0;transform:translateY(1.4vh);
+         text-shadow:0 0 14px rgba(61,232,255,.35)}
   #sub{position:absolute;left:0;right:0;top:48.5vh;text-align:center;font-weight:600;
        font-size:2.4vh;color:var(--dim);opacity:0}
-  /* 迷你折线：自己画自己（stroke-dashoffset 由 t 驱动），终点脉冲点 */
+  /* 迷你折线：自己画自己（stroke-dashoffset 由 t 驱动），辉光用加宽低透明描边代替 filter，终点脉冲点 + 光晕 */
   #spark{position:absolute;left:24vw;right:24vw;top:53.5vh;height:11vh}
   #spark path{fill:none;stroke:var(--accent);stroke-width:2.5}
+  #sparkglow{stroke:rgba(61,232,255,.30);stroke-width:7;stroke-dasharray:1;stroke-dashoffset:1}
   #sparkline{stroke-dasharray:1;stroke-dashoffset:1}
   #sparkdot{fill:var(--amber);opacity:0}
-  /* 2×2 指标卡 */
+  #sparkhalo{fill:rgba(255,194,46,.30);opacity:0}
+  /* 2×2 指标卡：边框流光（conic 彗星沿边框走，角度 --a 由 seek(t) 驱动，纯确定性） */
   #cards{position:absolute;left:16vw;right:16vw;top:67vh;display:grid;
          grid-template-columns:1fr 1fr;gap:1.2vw}
-  .card{background:var(--panel);border:1px solid var(--line);border-radius:.9vh;padding:1.7vh 1.5vh;
-        display:flex;align-items:baseline;gap:1vh;opacity:0;transform:translateY(1.6vh)}
+  .card{position:relative;--a:0deg;background:var(--panel);border:1px solid var(--line);
+        border-radius:.9vh;padding:1.7vh 1.5vh;
+        display:flex;align-items:baseline;gap:1vh;opacity:0;transform:translateY(1.6vh);
+        box-shadow:0 0 24px rgba(61,232,255,.10),0 10px 26px rgba(0,0,0,.45)}
+  .card::before{content:"";position:absolute;inset:-1px;border-radius:1vh;padding:2px;
+        background:conic-gradient(from var(--a),
+          rgba(61,232,255,0) 0deg, rgba(61,232,255,.85) 30deg,
+          rgba(242,247,255,.95) 42deg, rgba(61,232,255,0) 84deg, rgba(61,232,255,0) 360deg);
+        -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);
+        -webkit-mask-composite:xor;mask-composite:exclude;pointer-events:none;opacity:.9}
   .card b{font-size:3.4vh;font-weight:800;letter-spacing:-.01em}
   .card b .u{font-size:1.9vh;color:var(--dim);font-weight:600;margin-left:.4vh}
   .card span{font-size:2vh;color:var(--dim);font-weight:600}
-  .card .up{margin-left:auto;font-size:1.9vh;font-weight:800;color:var(--accent)}
-  footer{position:absolute;left:5vw;right:5vw;bottom:4.8vh;display:flex;justify-content:space-between;
+  .card .up{margin-left:auto;font-size:1.9vh;font-weight:800;color:var(--accent);
+        text-shadow:0 0 10px rgba(61,232,255,.45)}
+  footer{position:absolute;left:9vw;right:9vw;bottom:4.8vh;display:flex;justify-content:space-between;
          font-size:2vh;color:var(--dim);font-weight:600;opacity:0}
   #particles{position:absolute;inset:0;pointer-events:none}
-  .pd{position:absolute;border-radius:50%;background:var(--accent)}
+  .pd{position:absolute;border-radius:50%;background:var(--accent);
+      box-shadow:0 0 9px rgba(61,232,255,.65)}
+  .pd.warm{background:var(--amber);box-shadow:0 0 9px rgba(255,194,46,.6)}
 </style></head>
 <body>
 <div id="stage">
-  <div id="bgGrid"></div>
+  <div id="aurora" data-audit-ignore></div>
+  <div id="bgGrid" data-audit-ignore></div>
+  <div id="vignette" data-audit-ignore></div>
   <header>
     <span id="kick" class="chip blue">{{KICKER}}</span>
     <span id="bench">{{BENCH}}</span>
@@ -58,12 +86,14 @@
   <div id="label">{{LABEL}}</div>
   <div id="sub">{{SUB}}</div>
   <svg id="spark" viewBox="0 0 100 100" preserveAspectRatio="none">
+    <path id="sparkglow" d="{{SPARK}}"/>
     <path id="sparkline" d="{{SPARK}}"/>
+    <circle id="sparkhalo" r="5"/>
     <circle id="sparkdot" r="2.2"/>
   </svg>
   <div id="cards"></div>
   <footer><span id="flogo">{{FOOTER}}</span><span>{{WHEN}}</span></footer>
-  <div id="particles"></div>
+  <div id="particles" data-audit-ignore></div>
 </div>
 <script>
 // 确定性动效：seek(t) 只依赖 t。
@@ -82,17 +112,20 @@ CARDS.forEach(c=>{
 const cardEls=[...cardBox.children];
 // 折线路径总长（用于 dashoffset 归一）：近似按 viewBox 对角估计后精确量
 const line=document.getElementById("sparkline");
+const glowLine=document.getElementById("sparkglow");
 const total=()=>{try{return line.getTotalLength();}catch(e){return 260;}};
-// 粒子
+// 粒子：28 颗（翻倍），起点收在安全区内（x≥9.5vw，y 5~90vh 窗口循环），~15% 暖色
 const pBox=document.getElementById("particles");
 const prand=(n=>()=>{n^=n<<13;n^=n>>>17;n^=n<<5;n>>>=0;return n/4294967296;})(7758);
 const parts=[];
-for(let i=0;i<14;i++){
-  const d=document.createElement("div");d.className="pd";
-  const r=2+prand()*2.2;d.style.width=r+"px";d.style.height=r+"px";
+for(let i=0;i<28;i++){
+  const d=document.createElement("div");
+  const warm=prand()<0.15;
+  d.className="pd"+(warm?" warm":"");
+  const r=1.6+prand()*2.9;d.style.width=r+"px";d.style.height=r+"px";
   pBox.appendChild(d);
-  parts.push({el:d,x0:prand()*100,y0:prand()*100,vy:1.0+prand()*1.3,
-              ax:1.0+prand()*1.8,w1:.4+prand()*.5,p1:prand()*6.28,
+  parts.push({el:d,x0:9.5+prand()*81,y0:5+prand()*85,vy:1.0+prand()*1.3,
+              ax:.8+prand()*1.2,w1:.4+prand()*.5,p1:prand()*6.28,
               w2:.7+prand()*.8,p2:prand()*6.28});
 }
 
@@ -104,6 +137,10 @@ window.__fx={duration:DURATION,seek(t){
   document.getElementById("bench").style.opacity=bp*0.9;
   const wg=document.getElementById("when");
   wg.style.opacity=bp;wg.style.transform=`scale(${0.7+0.3*bp})`;
+  // 极光三晕缓慢漂移（位置/透明度都是 t 的解析函数）
+  const au=document.getElementById("aurora");
+  au.style.transform=`translate(${Math.sin(t*.5)*2.2}vw,${Math.cos(t*.42)*1.8}vh)`;
+  au.style.opacity=.85+.15*Math.sin(t*.34+1.1);
   // 主数：0.3s 起卷 1.2s，ease-out expo；整块上浮淡入
   const np=Math.min(1,Math.max(0,(t-0.30)/1.2));
   const e=np>=1?1:1-Math.pow(2,-10*np);
@@ -115,29 +152,34 @@ window.__fx={duration:DURATION,seek(t){
   lb.style.opacity=lp;lb.style.transform=`translateY(${1.4*(1-lp)}vh)`;
   const sp=Math.min(1,Math.max(0,(t-2.0)/0.5));
   document.getElementById("sub").style.opacity=sp;
-  // 折线：1.1s~2.3s 画完，终点脉冲点落在末端并呼吸
+  // 折线：1.1s~2.3s 画完（辉光层同步），终点脉冲点 + 光晕落在末端并呼吸
   const draw=Math.min(1,Math.max(0,(t-1.1)/1.2));
   const L=total();
   line.style.strokeDasharray=L;line.style.strokeDashoffset=L*(1-draw);
+  glowLine.style.strokeDasharray=L;glowLine.style.strokeDashoffset=L*(1-draw);
   const dot=document.getElementById("sparkdot");
+  const halo=document.getElementById("sparkhalo");
   if(draw>0){
     const pt=line.getPointAtLength(L*draw);
     dot.setAttribute("cx",pt.x);dot.setAttribute("cy",pt.y);
+    halo.setAttribute("cx",pt.x);halo.setAttribute("cy",pt.y);
     dot.style.opacity=draw>=1?(0.5+0.5*Math.sin(t*4)):(draw>0.05?0.9:0);
+    halo.style.opacity=draw>=1?(0.3+0.3*Math.sin(t*4)):(draw>0.05?0.6:0);
   }
-  // 指标卡：2.1s 起逐张上浮
+  // 指标卡：2.1s 起逐张上浮；边框流光角度随 t 匀速旋转（纯 t 的函数，逐帧可复现）
   cardEls.forEach((el,i)=>{
     const p=Math.min(1,Math.max(0,(t-2.1-i*0.24)/0.45));
     const ee=1-Math.pow(1-p,3);
     el.style.opacity=ee;el.style.transform=`translateY(${1.6*(1-ee)}vh)`;
+    el.style.setProperty("--a",((t*70+i*90)%360).toFixed(1)+"deg");
   });
   const fp=Math.min(1,Math.max(0,(t-3.1)/0.6));
   document.querySelector("footer").style.opacity=fp*0.9;
   for(const p of parts){
-    const y=((p.y0-t*p.vy)%100+100)%100;
+    const y=((p.y0-t*p.vy)%85+85)%85+5;
     const x=p.x0+Math.sin(t*p.w1+p.p1)*p.ax;
     p.el.style.left=x+"vw";p.el.style.top=y+"vh";
-    p.el.style.opacity=0.14+0.18*(0.5+0.5*Math.sin(t*p.w2+p.p2));
+    p.el.style.opacity=0.2+0.26*(0.5+0.5*Math.sin(t*p.w2+p.p2));
   }
 }};
 </script>

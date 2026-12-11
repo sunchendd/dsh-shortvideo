@@ -4,59 +4,75 @@
 <style>
   html,body{margin:0;padding:0;overflow:hidden;background:var(--bg);
     -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
-  :root{--bg:#04060E;--accent:#3DE8FF;--amber:#FFC22E;--ink:#D6E0F0;--dim:#7E8FAC;--line:#D6E0F014;--panel:rgba(18,25,43,.66);--bright:#F2F7FF}
+  :root{--bg:#04060E;--accent:#3DE8FF;--amber:#FFC22E;--ink:#D6E0F0;--dim:#8CA0BE;--line:#D6E0F026;--panel:rgba(22,31,54,.72);--bright:#F2F7FF}
   #stage{position:relative;width:100vw;height:100vh;font-family:"Helvetica Neue",Helvetica,
          Arial,-apple-system,"PingFang SC","Noto Sans SC",sans-serif;color:var(--ink);
-         padding:0 5vw;box-sizing:border-box}
+         padding:0 9vw;box-sizing:border-box}
+  /* 底层 1：极光三晕（青/靛），位置由 seek(t) 缓慢漂移——要点页也要有环境光 */
+  #aurora{position:absolute;inset:-12vw;
+    background:radial-gradient(40vw 32vh at 70% 20%, rgba(61,232,255,.20), transparent 62%),
+               radial-gradient(44vw 34vh at 18% 72%, rgba(86,110,220,.26), transparent 64%),
+               radial-gradient(34vw 26vh at 46% 46%, rgba(61,232,255,.12), transparent 60%)}
+  /* 底层 2：发丝网格（双向，提亮一档） */
   #bgGrid{position:absolute;inset:0;
-    background-image:linear-gradient(to right,rgba(21,23,28,.04) 1px,transparent 1px);
-    background-size:calc(100vw/24) 100%}
-  header{position:absolute;left:5vw;right:24vw;top:5vh;display:flex;align-items:center;
+    background-image:linear-gradient(to right,rgba(214,224,240,.06) 1px,transparent 1px),
+                     linear-gradient(to bottom,rgba(214,224,240,.04) 1px,transparent 1px);
+    background-size:calc(100vw/20) calc(100vh/10)}
+  /* 底层 3：暗角（压住极光/网格的边缘，中心更亮，安全区回到底色） */
+  #vignette{position:absolute;inset:0;
+    background:radial-gradient(120vw 90vh at 50% 42%, rgba(10,14,26,0) 42%, rgba(2,3,8,.5) 100%)}
+  header{position:absolute;left:9vw;right:24vw;top:5vh;display:flex;align-items:center;
          gap:1vw;font-weight:600;font-size:2.2vh;color:var(--dim)}
   .chip{display:inline-block;padding:.8vh 1.1vh;border-radius:.6vh;font-weight:800;
         font-size:2.1vh;letter-spacing:.13em;transform:scale(.7);opacity:0}
-  .chip.amber{background:var(--amber);color:#fff}
+  .chip.amber{background:var(--amber);color:#fff;box-shadow:0 0 20px rgba(255,194,46,.5)}
   .chip.ghost{border:1px solid var(--line);color:var(--dim);background:var(--panel);letter-spacing:.05em;backdrop-filter:blur(6px)}
   .grow{flex:1}
-  #title{position:absolute;left:5vw;top:14.5vh;width:56vw;font-weight:800;font-size:6.6vh;
+  #title{position:absolute;left:9vw;top:14.5vh;width:52vw;font-weight:800;font-size:6.6vh;
          line-height:1.06;letter-spacing:-.015em;clip-path:inset(0 100% 0 0)}
-  #accentbar{position:absolute;left:5vw;top:12.8vh;width:5vw;height:.7vh;background:var(--accent);
+  #accentbar{position:absolute;left:9vw;top:12.8vh;width:5vw;height:.7vh;background:var(--accent);
              transform:scaleX(0);transform-origin:0 50%}
   /* 右侧数据卡：两枚小卡，错位排布 */
-  #stats{position:absolute;right:5vw;top:13.5vh;width:26vw;display:grid;gap:1.6vh}
+  #stats{position:absolute;right:9vw;top:13.5vh;width:26vw;display:grid;gap:1.6vh}
   .stat{background:var(--panel);border:1px solid var(--line);border-radius:1vh;padding:1.8vh 1.6vh;
-        opacity:0;transform:translateX(2vw)}
+        opacity:0;transform:translateX(2vw);
+        box-shadow:0 0 22px rgba(61,232,255,.10),0 10px 24px rgba(0,0,0,.45)}
   .stat b{display:block;font-size:4.6vh;font-weight:800;line-height:1;letter-spacing:-.02em}
   .stat b .u{font-size:2.4vh;color:var(--accent);margin-left:.6vh}
   .stat span{display:block;font-size:2.1vh;color:var(--dim);font-weight:600;margin-top:.8vh}
-  .stat.hot b{color:var(--accent)}
+  .stat.hot b{color:var(--accent);text-shadow:0 0 18px rgba(61,232,255,.45)}
   /* 要点：4 行，每行 标题+说明+状态徽标，行高更紧 */
-  #points{position:absolute;left:5vw;right:5vw;top:36vh}
+  #points{position:absolute;left:9vw;right:9vw;top:36vh}
   .pt{display:flex;align-items:baseline;gap:1.6vh;padding:1.7vh 0;border-bottom:1px solid var(--line);
       opacity:0;transform:translateX(-2vw);position:relative}
   .pt:last-child{border-bottom:none}
-  .pt .no{font-weight:800;font-size:2.4vh;color:var(--accent);min-width:3.6vh}
+  .pt .no{font-weight:800;font-size:2.4vh;color:var(--accent);min-width:3.6vh;
+          text-shadow:0 0 10px rgba(61,232,255,.4)}
   .pt .tx{font-weight:700;font-size:3.2vh;line-height:1.28;flex:1}
   .pt .tx small{display:block;font-size:2.2vh;color:var(--dim);font-weight:600;margin-top:.5vh}
-  .pt .tx b{color:var(--accent);font-weight:800}
+  .pt .tx b{color:var(--accent);font-weight:800;text-shadow:0 0 12px rgba(61,232,255,.35)}
   .pt .tag{font-size:1.9vh;font-weight:800;letter-spacing:.12em;color:var(--accent);
            border:1px solid rgba(48,162,255,.45);border-radius:.5vh;padding:.5vh .9vh;
-           background:rgba(48,162,255,.06)}
+           background:rgba(48,162,255,.06);box-shadow:0 0 12px rgba(48,162,255,.18)}
   .pt .tag.warm{color:#B57E00;border-color:rgba(253,181,21,.55);background:rgba(253,181,21,.10)}
   /* 底部：进度分段（5 段依次点亮）+ 脚注 */
-  #segs{position:absolute;left:5vw;right:5vw;bottom:9.5vh;display:flex;gap:.8vw;height:.9vh;
+  #segs{position:absolute;left:9vw;right:9vw;bottom:9.5vh;display:flex;gap:.8vw;height:.9vh;
         transform:scaleY(.4);opacity:0;transform-origin:50% 100%}
   #segs i{flex:1;background:var(--line);border-radius:.4vh}
-  #segs i.on{background:var(--accent)}
-  #segs i.hot{background:var(--amber)}
-  #footer{position:absolute;left:5vw;right:5vw;bottom:4.6vh;display:flex;justify-content:space-between;
+  #segs i.on{background:var(--accent);box-shadow:0 0 12px rgba(61,232,255,.45)}
+  #segs i.hot{background:var(--amber);box-shadow:0 0 12px rgba(255,194,46,.5)}
+  #footer{position:absolute;left:9vw;right:9vw;bottom:4.6vh;display:flex;justify-content:space-between;
           font-size:2.1vh;color:var(--dim);font-weight:600;opacity:0}
   #particles{position:absolute;inset:0;pointer-events:none}
-  .pt-dot{position:absolute;border-radius:50%;background:var(--accent)}
+  .pt-dot{position:absolute;border-radius:50%;background:var(--accent);
+          box-shadow:0 0 9px rgba(61,232,255,.65)}
+  .pt-dot.warm{background:var(--amber);box-shadow:0 0 9px rgba(255,194,46,.6)}
 </style></head>
 <body>
 <div id="stage">
-  <div id="bgGrid"></div>
+  <div id="aurora" data-audit-ignore></div>
+  <div id="bgGrid" data-audit-ignore></div>
+  <div id="vignette" data-audit-ignore></div>
   <header>
     <span id="kick" class="chip amber">{{KICKER}}</span>
     <span id="meta">{{META}}</span>
@@ -69,7 +85,7 @@
   <div id="points"></div>
   <div id="segs"></div>
   <div id="footer"><span id="flogo">{{FOOTER}}</span><span>{{META}}</span></div>
-  <div id="particles"></div>
+  <div id="particles" data-audit-ignore></div>
 </div>
 <script>
 // 确定性动效：seek(t) 只依赖 t。
@@ -108,16 +124,18 @@ const statEls=[...statBox.children];
 const segBox=document.getElementById("segs");
 for(let i=0;i<5;i++){segBox.appendChild(document.createElement("i"));}
 const segEls=[...segBox.children];
-// 微粒子：12 颗，右上区域缓慢漂
+// 微粒子：24 颗（翻倍），铺满画面（起点收在安全区内 x≥9.5vw，y 5~90vh 窗口循环），~15% 暖色
 const pBox=document.getElementById("particles");
 const prand=(n=>()=>{n^=n<<13;n^=n>>>17;n^=n<<5;n>>>=0;return n/4294967296;})(20261104);
 const parts=[];
-for(let i=0;i<12;i++){
-  const d=document.createElement("div");d.className="pt-dot";
-  const r=2+prand()*2.2;d.style.width=r+"px";d.style.height=r+"px";
+for(let i=0;i<24;i++){
+  const d=document.createElement("div");
+  const warm=prand()<0.15;
+  d.className="pt-dot"+(warm?" warm":"");
+  const r=1.6+prand()*2.8;d.style.width=r+"px";d.style.height=r+"px";
   pBox.appendChild(d);
-  parts.push({el:d,x0:60+prand()*36,y0:8+prand()*70,vy:.9+prand()*1.2,
-              ax:.8+prand()*1.6,w1:.4+prand()*.4,p1:prand()*6.28,
+  parts.push({el:d,x0:9.5+prand()*81,y0:5+prand()*85,vy:.9+prand()*1.2,
+              ax:.8+prand()*1.2,w1:.4+prand()*.4,p1:prand()*6.28,
               w2:.7+prand()*.8,p2:prand()*6.28});
 }
 
@@ -125,6 +143,10 @@ window.__fx={duration:DURATION,seek(t){
   const ap=Math.min(1,Math.max(0,(t-0.08)/0.4));
   const k=document.getElementById("kick");
   k.style.opacity=ap;k.style.transform=`scale(${0.7+0.3*(1-Math.pow(1-ap,2))})`;
+  // 极光三晕缓慢漂移（位置/透明度都是 t 的解析函数）
+  const au=document.getElementById("aurora");
+  au.style.transform=`translate(${Math.sin(t*.5)*2.2}vw,${Math.cos(t*.42)*1.8}vh)`;
+  au.style.opacity=.85+.15*Math.sin(t*.34+1.1);
   const mp=Math.min(1,Math.max(0,(t-0.3)/0.5));
   document.getElementById("meta").style.opacity=mp*0.9;
   document.getElementById("src").style.opacity=mp;
@@ -158,10 +180,10 @@ window.__fx={duration:DURATION,seek(t){
   const fp=Math.min(1,Math.max(0,(t-2.6)/0.6));
   document.getElementById("footer").style.opacity=fp*0.9;
   for(const p of parts){
-    const y=((p.y0-t*p.vy)%70+70)%70+8;
+    const y=((p.y0-t*p.vy)%85+85)%85+5;
     const x=p.x0+Math.sin(t*p.w1+p.p1)*p.ax;
     p.el.style.left=x+"vw";p.el.style.top=y+"vh";
-    p.el.style.opacity=0.15+0.18*(0.5+0.5*Math.sin(t*p.w2+p.p2));
+    p.el.style.opacity=0.2+0.26*(0.5+0.5*Math.sin(t*p.w2+p.p2));
   }
 }};
 </script>

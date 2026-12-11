@@ -4,6 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>dsh-shortvideo · 剪辑台</title>
+<script>
+  /* 主题引导：与工作台同一份偏好（localStorage sv_theme，缺省浅色）。 */
+  try { document.documentElement.dataset.theme = localStorage.getItem("sv_theme") || "light"; }
+  catch (e) { document.documentElement.dataset.theme = "light"; }
+</script>
 <link rel="stylesheet" href="/app/app.css">
 </head>
 <body>
@@ -31,8 +36,19 @@
     <button class="tbtn" id="btnRedo" title="重做 (⇧⌘Z)">重做</button>
     <div class="sep"></div>
     <button class="tbtn" id="btnInsp" title="检查器">检查</button>
+    <button class="tbtn" id="btnTheme" title="浅色 / 深色切换（记住偏好）">🌙</button>
     <button class="tbtn primary" id="btnExport" title="导出成片 (⌘E)">导出</button>
   </header>
+  <script>
+    document.getElementById("btnTheme").onclick = () => {
+      const next = document.documentElement.dataset.theme === "light" ? "dark" : "light";
+      document.documentElement.dataset.theme = next;
+      try { localStorage.setItem("sv_theme", next); } catch { /* 忽略 */ }
+      document.getElementById("btnTheme").textContent = next === "light" ? "🌙" : "☀️";
+    };
+    document.getElementById("btnTheme").textContent =
+      document.documentElement.dataset.theme === "light" ? "🌙" : "☀️";
+  </script>
 
   <!-- ============================================================ 左轨 -->
 

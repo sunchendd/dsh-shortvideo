@@ -4,6 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>shortvideo · 批量工序</title>
+<script>
+  /* 主题引导：与工作台同一份偏好（localStorage sv_theme，缺省浅色）。本页无切换按钮，跟随即可。 */
+  try { document.documentElement.dataset.theme = localStorage.getItem("sv_theme") || "light"; }
+  catch (e) { document.documentElement.dataset.theme = "light"; }
+</script>
 <link rel="stylesheet" href="/app/app.css">
 <link rel="stylesheet" href="/app/batch.css">
 </head>

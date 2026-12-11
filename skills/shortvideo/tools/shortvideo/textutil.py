@@ -161,3 +161,40 @@ def numbers_in(text):
         if v is not None and v != 0:      # 0 出现在口播里几乎都是解析噪声
             out.add(v)
     return out
+
+
+_HALF_TIMES = re.compile(r"([零〇一二两三四五六七八九十百]+)倍半")
+
+
+def arabize_numbers(text):
+    """显示层专用：句子里的中文数字转阿拉伯数字（TTS 输入不走这里）。
+
+    「一千三百七十三——飙到三千三百九十」→「1373——飙到 3390」
+    「翻两倍半」→「翻 2.5 倍」（cn_to_num 不含"半"的分数规则，先单独处理）
+    「十三点零」→「13.0」（版本号保留 .0；纯整数不留小数尾）
+    """
+    if not text:
+        return text
+
+    def _half(m):
+        v = cn_to_num(m.group(1))
+        return "%s 倍" % ("%g" % (v + 0.5)) if v is not None else m.group(0)
+
+    text = _HALF_TIMES.sub(_half, text)
+
+    def _rep(m):
+        tok = m.group(0)
+        v = _cn_value(tok)
+        if v is None:
+            v = cn_to_num(tok)
+        if v is None:
+            return tok
+        if tok.endswith("点零"):
+            return "%d.0" % int(v)
+        return "%g" % v
+
+    out = _NUM_TOKEN.sub(_rep, text)
+    # CJK 与数字之间的统一空格：两个方向独立处理，已有空格天然不重复
+    out = re.sub(r"(?<=[\u4e00-\u9fff])(?=\d)", " ", out)
+    out = re.sub(r"(?<=\d)(?=[\u4e00-\u9fff])", " ", out)
+    return out

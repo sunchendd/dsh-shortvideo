@@ -1,0 +1,187 @@
+{
+ "id": "w205543",
+ "mode": "sentence",
+ "orientation": "landscape",
+ "res": {
+  "w": 1920,
+  "h": 1080
+ },
+ "name": "",
+ "shots": [
+  {
+   "i": 0,
+   "text": "为什么电梯里手机信号变差？",
+   "note": "模板 land-hook · ",
+   "dur": 4.0,
+   "html": "shot-0.html",
+   "state": "ready",
+   "template": "land-hook",
+   "params": {
+    "BACKGROUND": "#0B1220",
+    "DURATION": 4.0,
+    "KICKER": "信号冷知识",
+    "TITLE": "为什么电梯里信号会变差？",
+    "SUB": "金属轿厢 = 一个移动的法拉第笼",
+    "HL": "信号会变差",
+    "BIGNUM": "30",
+    "BIGDEC": "0",
+    "BIGUNIT": "dB",
+    "BIGLABEL": "金属梯壁穿透损耗",
+    "BIGTAG": "典型穿透损耗",
+    "FRAC1": "轿厢外",
+    "FRAC2": "轿厢内",
+    "V1": "100%",
+    "V2": "0.1%",
+    "BAR1": "电梯外",
+    "BAR2": "电梯内",
+    "DELTATAG": "衰减99.9%",
+    "CHIPS": [
+     "金属屏蔽",
+     "基站切换",
+     "井道遮挡"
+    ],
+    "META": "典型工程值，因梯而异",
+    "SRCTAG": "工程实测",
+    "FOOTA": "30dB ≈ 功率只剩千分之一",
+    "FOOTB": "出电梯通常自动恢复"
+   }
+  },
+  {
+   "i": 1,
+   "text": "金属梯壁挡信号最狠",
+   "note": "模板 land-table · ",
+   "dur": 4.0,
+   "html": "shot-1.html",
+   "state": "ready",
+   "template": "land-table",
+   "params": {
+    "BACKGROUND": "#0B1220",
+    "DURATION": 4.0,
+    "KICKER": "数据对比",
+    "TITLE": "谁挡信号最狠？",
+    "HEAD": [
+     "材质",
+     "理论值",
+     "实测上限"
+    ],
+    "ROWS": [
+     [
+      "玻璃窗",
+      "5 dB",
+      "8 dB",
+      false
+     ],
+     [
+      "混凝土墙",
+      "15 dB",
+      "20 dB",
+      false
+     ],
+     [
+      "金属梯壁",
+      "25 dB",
+      "40 dB",
+      true
+     ]
+    ],
+    "HL": "金属梯壁",
+    "NOTE": "整块金属轿厢≈法拉第笼，电磁波难以穿透",
+    "META": "典型值，随材质与厚度变化"
+   }
+  },
+  {
+   "i": 2,
+   "text": "信号只剩千分之一",
+   "note": "模板 land-split · ",
+   "dur": 4.0,
+   "html": "shot-2.html",
+   "state": "ready",
+   "template": "land-split",
+   "params": {
+    "BACKGROUND": "#0B1220",
+    "DURATION": 4.0,
+    "KICKER": "换算一下",
+    "TITLE": "30dB 意味着什么？",
+    "VALUE": "0.1",
+    "DEC": 1,
+    "UNIT": "%",
+    "LABEL": "轿厢内剩余信号功率",
+    "HL": "仅剩千分之一",
+    "ITEMS": [
+     [
+      "db",
+      "金属壁反射吸收",
+      "法拉第笼效应"
+     ],
+     [
+      "chip",
+      "高速移动频繁切换基站",
+      "切换瞬间易掉线"
+     ],
+     [
+      "bolt",
+      "井道混凝土再挡一层",
+      "双重衰减叠加"
+     ]
+    ],
+    "SUBMETA": "10^(30/10)=1000 倍衰减",
+    "META": "功率口径",
+    "NOTE": "越往深处，越像在井下打电话"
+   }
+  },
+  {
+   "i": 3,
+   "text": "出电梯，信号自动回来",
+   "note": "模板 land-iconcallout · ",
+   "dur": 3.0,
+   "html": "shot-3.html",
+   "state": "ready",
+   "template": "land-iconcallout",
+   "params": {
+    "BACKGROUND": "#0B1220",
+    "DURATION": 3.0,
+    "KICKER": "结论",
+    "TITLE": "记住这一点",
+    "SUBTITLE": "金属屏蔽 + 频繁切换基站 = 信号差",
+    "HL": "出电梯即恢复",
+    "ITEMS": [
+     [
+      "db",
+      "金属轿厢屏蔽电磁波",
+      "法拉第笼"
+     ],
+     [
+      "chip",
+      "移动中反复切换基站",
+      "瞬间易断连"
+     ],
+     [
+      "bolt",
+      "出电梯信号自动恢复",
+      "无需操作"
+     ]
+    ],
+    "META": "重要消息建议进梯前发出"
+   }
+  }
+ ],
+ "created": "2026-11-30 20:55:43",
+ "goal": "为什么电梯里手机信号会变差",
+ "updated": "2026-11-30 20:57:43",
+ "media": {
+  "id": "m353",
+  "name": "为什么电梯里手机信号会变差.mp4",
+  "ext": ".mp4",
+  "size": 1267141,
+  "at": "2026-11-30 20:57:43",
+  "dur": 15.133,
+  "w": 1920,
+  "h": 1080,
+  "fps": 30.0,
+  "has_audio": false,
+  "codec": "h264",
+  "made_by": "wizard",
+  "goal": "为什么电梯里手机信号会变差",
+  "draft": "w205543"
+ }
+}

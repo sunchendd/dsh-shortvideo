@@ -477,8 +477,8 @@ def encode_by_segments(timeline, topic_ref, ctx, total, w, h, fps, jobs, cfg,
     # cwd=build 让 list 里的相对文件名生效；路径参数统一转绝对路径
     cmd = [ff, "-y", "-loglevel", "error", "-f", "concat", "-safe", "0",
            "-i", os.path.abspath(list_path), "-i", os.path.abspath(audio),
-           "-c:v", "copy", "-c:a", "aac", "-b:a", "192k",
-           "-shortest", "-movflags", "+faststart", os.path.abspath(out_path)]
+           "-c:v", "copy"] + _audio_out_args() + [
+          "-shortest", "-movflags", "+faststart", os.path.abspath(out_path)]
     rc = subprocess.run(cmd, cwd=build, capture_output=True, text=True)
     if rc.returncode != 0:
         raise SystemExit(f"[x] 分段拼接失败:\n{rc.stderr[-800:]}")
@@ -776,6 +776,20 @@ def lint_script(cfg, timeline, degraded=()):
         if bad:
             out.append(("error", f"{where}含平台红线词：{sorted(bad)}"))
 
+    # 4b) AI 味禁词（humanizer-zh 标准，2026-11-09 定稿）：
+    # 播报腔开场、AI 连接词、营销号收尾——观众 1 秒识破"不是人话"
+    AI_CRUTCH = __import__("re").compile(
+        r"大家好|今天我们|这个视频|我们来聊|值得注意的是|不仅如此|此外"
+        r"|不仅.{0,6}而且|作为一名|众所周知|综上所述|总的来说|值得一提的是"
+        r"|点了关注|关注我.{0,3}不迷路|赶紧收藏|一定不要错过|最后.{0,3}重要的事"
+    )
+    for shot in shots:
+        hit = AI_CRUTCH.search(shot.get("narration") or "")
+        if hit:
+            out.append(("warn",
+                f"{shot.get('id')} 台词有 AI 味/播报腔：「{hit.group(0)}」"
+                f"——删掉或换成真人口语（参考 docs/screenwriting-rules.md）"))
+
     # 5) 发布标题长度（content.json 的 title 多是工作标题，长一点短一点无所谓；
     #    真要发布时用 publish_title 覆盖，此时才校验）
     pub = cfg.get("publish_title") or ""
@@ -843,6 +857,19 @@ def print_lint(results, strict=False):
 
 
 # ---------------------------------------------------------------- 背景乐
+
+# 音频出片规格：TTS 源是 22050Hz 单声道，直进 AAC 会被平台二压；统一重采样
+# 48kHz，并在**最终混音（人声+BGM）之后**做响度归一——抖音信息流目标约
+# -14 LUFS（原 -22.4dB 偏低，手机外放听不清）。loudnorm 是整体线性增益，
+# 人声/BGM 的相对比例（BGM gain -27dB）不变，不会把 BGM 一起顶满。
+AUDIO_FILTER = "loudnorm=I=-14:TP=-1.5:LRA=11"
+AUDIO_RATE = "48000"
+
+
+def _audio_out_args():
+    """两处 ffmpeg 出片命令共用的音频输出参数（规格见上方注释）。"""
+    return ["-c:a", "aac", "-b:a", "192k", "-ar", AUDIO_RATE, "-af", AUDIO_FILTER]
+
 
 def _is_silent_wav(path):
     """配音降级占位是全零静音；用来把"网络抖动"和"文案太长"区分开。"""
@@ -1138,7 +1165,7 @@ def main():
                "-r", str(fps), "-i", "-",
                "-i", audio,
                "-c:v", "libx264", "-preset", args.preset, "-crf", str(args.crf),
-               "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k",
+               "-pix_fmt", "yuv420p"] + _audio_out_args() + [
                "-shortest", "-movflags", "+faststart", out_path]
         proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE)
         written = 0

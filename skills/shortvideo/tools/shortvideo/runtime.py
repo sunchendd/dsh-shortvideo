@@ -441,7 +441,9 @@ def glow(img, cx, cy, r, color, strength=1.0):
 # wqy-zenhei 没有这些字形，会渲染成"豆腐块"；统一换成等价可显示字符
 _FALLBACK = {
     "\u2212": "-",      # MINUS SIGN
-    "\u2012": "-", "\u2013": "-", "\u2014": "--", "\u2011": "-",
+    # 注意：EM DASH（—，U+2014）不做显示替换——字幕层要保留原文的「——」。
+    # TTS 侧的破折号归一化在 tts.py（只喂语音，不影响字幕）。
+    "\u2012": "-", "\u2013": "-", "\u2011": "-",
     "\u2216": "\\", "\u00a0": " ",
     "\ufe0f": "", "\ufe0e": "", "\u200b": "", "\u200d": "",
     "\u26a0": "注意", "\u2705": "✓", "\u274c": "✗", "\u2714": "✓", "\u2716": "✗",
@@ -471,6 +473,13 @@ def sanitize(s, bold=False):
 
     只做"显示用"清洗：旁白原文（送 TTS）不动，避免影响发音。
     """
+    # 显示层：中文数字转阿拉伯（用户需求：字幕里的数据用阿拉伯数字；
+    # TTS 输入不走这里，配音仍念中文数字以保证语速与正确性）
+    try:
+        from .textutil import arabize_numbers as _arabize
+        s = _arabize(s)
+    except Exception:
+        pass
     if not s:
         return s
     out = []

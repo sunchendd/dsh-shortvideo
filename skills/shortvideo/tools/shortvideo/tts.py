@@ -42,6 +42,16 @@ SAMPLE_RATE = 22050
 CHANNELS = 1
 SAMPWIDTH = 2
 
+
+# 破折号归一化：只喂 TTS。语音引擎对「——」按标点空白跳读，替换成「--」
+# 能读出可闻的停顿；字幕层（runtime.sanitize）不做这个替换，画面保留
+# 原文「——」——同一份稿子，两条链路各用各的口径。
+def tts_text(s):
+    """TTS 输入归一化：EM DASH（—）→ 双连字符。只影响送进语音引擎的文本。"""
+    if not s:
+        return s
+    return str(s).replace("\u2014", "--")
+
 # 字数 -> 时长估算（中文神经音色约 6 字/秒）
 CHARS_PER_SEC = 6.2
 # 静音检测阈值 / 前后留白
@@ -958,6 +968,437 @@ class SilentVoice:
                 for it in (items or [])]
 
 
+# ------------------------------------------------------------------ FishSpeech 本地克隆
+
+class FishVoice:
+    """FishSpeech 本地 HTTP API（127.0.0.1:8080，tools/api_server）。
+
+    voice 配置：
+      {"engine": "fish", "ref_file": "assets/xiaozhi_tw.wav",
+       "ref_text": "参考文本（可省，但强烈建议提供）", "temperature": 0.7}
+    服务端需先启动（fish-speech/tools/api_server）。无词级时间戳；
+    mood rate 映射不出 API（FishSpeech 无 speed 参数）——韵律由文本标点驱动。
+    """
+
+    label = "FishSpeech 克隆"
+    persona = "本地 FishSpeech 音色克隆"
+    preset = None
+    best_for = ()
+    words_enabled = False
+    API = "http://127.0.0.1:8080/v1/tts"
+
+    def __init__(self, ref_file, ref_text=None, temperature=0.7, top_p=0.7,
+                 cache=True, cache_dir=None, moods=None, **_ignored):
+        import os as _os
+        if not _os.path.isabs(ref_file):
+            d = _os.path.abspath(__file__)
+            for _ in range(7):
+                d = _os.path.dirname(d)
+                if _os.path.exists(_os.path.join(d, ref_file)):
+                    ref_file = _os.path.join(d, ref_file)
+                    break
+        self.ref_file = ref_file
+        self.name = f"fish:{_os.path.basename(ref_file)}"
+        import base64 as _b64
+        self._ref_b64 = _b64.b64encode(open(ref_file, "rb").read()).decode()
+        self.ref_text = ref_text or ""
+        self.temperature = float(temperature)
+        self.top_p = float(top_p)
+        self.moods = moods or {}
+        self.cache = bool(cache)
+        self.cache_dir = cache_dir
+        self.last_words = []
+        self.words_by_path = {}
+        self.words_by_id = {}
+        self.cache_hits = 0
+        self.failures = 0
+
+    def mood_prosody(self, mood=None):
+        row = (self.moods or {}).get(mood) or {}
+        return dict(rate=row.get("rate") or "+0%", pitch="+0Hz", volume="+0%")
+
+    def words_for(self, path):
+        return []
+
+    def synth(self, text, path, mood=None):
+        import hashlib
+        import os as _os
+        import shutil
+        import wave
+        text = tts_text(text)
+        key = hashlib.sha1(f"fish|{self.ref_file}|{self.temperature}|{text}".encode()).hexdigest()[:16]
+        cache_path = None
+        if self.cache:
+            base = self.cache_dir or _os.path.join(_os.path.dirname(path), "tts_cache")
+            _ensure_dir(_os.path.join(base, "x.wav"))
+            cache_path = _os.path.join(base, f"fish-{key}.wav")
+            if _os.path.exists(cache_path) and _os.path.getsize(cache_path) > 44:
+                self.cache_hits += 1
+                _ensure_dir(path)
+                shutil.copyfile(cache_path, path)
+                with wave.open(path, "rb") as _w:
+                    return _w.getnframes() / float(_w.getframerate())
+        import json as _json
+        import urllib.request
+        import urllib.error
+        req = {
+            "text": text,
+            "references": [{"audio": self._ref_b64, "text": self.ref_text}],
+            "format": "wav", "chunk_length": 200, "normalize": True,
+            "temperature": self.temperature, "top_p": self.top_p,
+        }
+        r = urllib.request.Request(self.API, data=_json.dumps(req).encode(),
+                                   headers={"Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(r, timeout=900) as resp:
+                wav = resp.read()
+        except Exception as e:  # noqa: BLE001
+            self.failures += 1
+            raise RuntimeError(f"FishSpeech API 不可达（{e}）；先启动 fish-speech/tools/api_server")
+        _ensure_dir(path)
+        with open(path, "wb") as f:
+            f.write(wav)
+        if cache_path:
+            shutil.copyfile(path, cache_path)
+        with wave.open(path, "rb") as _w:
+            return _w.getnframes() / float(_w.getframerate())
+
+    def synth_all(self, items, jobs=None):
+        return [self.synth(it.get("text", ""), it["path"], it.get("mood"))
+                for it in (items or [])]
+
+
+# ------------------------------------------------------------------ 豆包 TTS（火山引擎）
+
+class DoubaoVoice:
+    """豆包语音合成大模型（火山引擎 API，xiaozhi-esp32 同款接入）。
+
+    voice 配置：
+      {"engine": "doubao", "access_token": "xxx", "app_id": "xxx",
+       "cluster": "volcano_tts", "voice": "zh_female_roumei_emo_v2_mars_bigtts"}
+    端点 POST https://openspeech.bytedance.com/api/v1/tts（Bearer; 鉴权），
+    响应 data = base64 wav。无词级时间戳；mood rate 映射 speed_ratio。
+    """
+
+    label = "豆包 TTS"
+    persona = "火山引擎豆包语音大模型"
+    preset = None
+    best_for = ()
+    words_enabled = False
+    API_URL = "https://openspeech.bytedance.com/api/v1/tts"
+
+    def __init__(self, access_token, app_id="", cluster="volcano_tts",
+                 voice="zh_female_roumei_emo_v2_mars_bigtts",
+                 speed=1.0, cache=True, cache_dir=None, moods=None, **_ignored):
+        self.access_token = str(access_token).strip()
+        self.app_id = str(app_id or "")
+        self.cluster = cluster or "volcano_tts"
+        self.voice = voice
+        self.name = f"doubao:{voice[:24]}"
+        self.speed = float(speed)
+        self.moods = moods or {}
+        self.cache = bool(cache)
+        self.cache_dir = cache_dir
+        self.last_words = []
+        self.words_by_path = {}
+        self.words_by_id = {}
+        self.cache_hits = 0
+        self.failures = 0
+
+    def mood_prosody(self, mood=None):
+        row = (self.moods or {}).get(mood) or {}
+        return dict(rate=row.get("rate") or "+0%", pitch="+0Hz", volume="+0%")
+
+    @staticmethod
+    def _rate_to_ratio(rate):
+        try:
+            r = str(rate).strip().replace("+", "")
+            return 1.0 if not r.endswith("%") else max(0.2, min(3.0, 1.0 + float(r[:-1]) / 100.0))
+        except Exception:  # noqa: BLE001
+            return 1.0
+
+    def words_for(self, path):
+        return []
+
+    def synth(self, text, path, mood=None):
+        import base64
+        import hashlib
+        import json as _json
+        import os as _os
+        import shutil
+        import uuid
+        import wave
+        import requests
+        text = tts_text(text)
+        spd = self.speed * self._rate_to_ratio(self.mood_prosody(mood)["rate"])
+        key = hashlib.sha1(f"doubao|{self.voice}|{spd:.2f}|{text}".encode()).hexdigest()[:16]
+        cache_path = None
+        if self.cache:
+            base = self.cache_dir or _os.path.join(_os.path.dirname(path), "tts_cache")
+            _ensure_dir(_os.path.join(base, "x.wav"))
+            cache_path = _os.path.join(base, f"doubao-{key}.wav")
+            if _os.path.exists(cache_path) and _os.path.getsize(cache_path) > 44:
+                self.cache_hits += 1
+                _ensure_dir(path)
+                shutil.copyfile(cache_path, path)
+                with wave.open(path, "rb") as _w:
+                    return _w.getnframes() / float(_w.getframerate())
+        req = {
+            "app": {"appid": self.app_id, "token": "access_token",
+                    "cluster": self.cluster},
+            "user": {"uid": "shortvideo"},
+            "audio": {"voice_type": self.voice, "encoding": "wav",
+                      "speed_ratio": round(spd, 2), "volume_ratio": 1.0,
+                      "pitch_ratio": 1.0},
+            "request": {"reqid": str(uuid.uuid4()), "text": text,
+                        "text_type": "plain", "operation": "query"},
+        }
+        r = requests.post(self.API_URL, json=req, timeout=30,
+                          headers={"Authorization": f"Bearer;{self.access_token}",
+                                   "Content-Type": "application/json"})
+        d = r.json()
+        if d.get("code") != 3000 or not d.get("data"):
+            self.failures += 1
+            raise RuntimeError(f"豆包 TTS 失败: {d.get('code')} {str(d.get('message'))[:120]}")
+        _ensure_dir(path)
+        with open(path, "wb") as f:
+            f.write(base64.b64decode(d["data"]))
+        if cache_path:
+            shutil.copyfile(path, cache_path)
+        with wave.open(path, "rb") as _w:
+            return _w.getnframes() / float(_w.getframerate())
+
+    def synth_all(self, items, jobs=None):
+        return [self.synth(it.get("text", ""), it["path"], it.get("mood"))
+                for it in (items or [])]
+
+
+# ------------------------------------------------------------------ F5-TTS 克隆音色
+
+class F5TTSVoice:
+    """F5-TTS 零样本克隆：用参考音频（6-12s 单人干净人声）复刻音色。
+
+    voice 配置：
+      {"engine": "f5", "ref_file": "assets/doubao_ref.wav", "ref_text": "参考文本",
+       "speed": 1.0, "cfg_strength": 2.0}
+    ref_text 可省略（用 faster-whisper 自动转写）。
+    无词级时间戳；mood 韵律只映射 speed（全局或 mood_tuning 的 rate）。
+    """
+
+    label = "F5-TTS 克隆"
+    persona = "零样本音色克隆"
+    preset = None
+    best_for = ()
+    words_enabled = False
+
+    _f5_singleton = None
+    _f5_key = None
+
+    def __init__(self, ref_file, ref_text=None, speed=1.0, cfg_strength=2.0,
+                 cache=True, cache_dir=None, moods=None, diffusion_steps=30,
+                 **_ignored):
+        import os as _os
+        if not _os.path.isabs(ref_file):
+            d = _os.path.abspath(__file__)
+            for _ in range(7):
+                d = _os.path.dirname(d)
+                if _os.path.exists(_os.path.join(d, ref_file)):
+                    ref_file = _os.path.join(d, ref_file)
+                    break
+        self.ref_file = ref_file
+        self.name = f"f5-clone:{_os.path.basename(ref_file)}"
+        self.ref_text = ref_text
+        self.speed = float(speed)
+        self.cfg_strength = float(cfg_strength)
+        self.diffusion_steps = int(diffusion_steps)
+        self.moods = moods or {}
+        self.cache = bool(cache)
+        self.cache_dir = cache_dir
+        self.last_words = []
+        self.words_by_path = {}
+        self.words_by_id = {}
+        self.cache_hits = 0
+
+    def _engine(self):
+        key = (self.ref_file, self.ref_text)
+        if F5TTSVoice._f5_singleton is None or F5TTSVoice._f5_key != key:
+            from f5_tts.api import F5TTS
+            F5TTSVoice._f5_singleton = F5TTS()
+            F5TTSVoice._f5_key = key
+        return F5TTSVoice._f5_singleton
+
+    def mood_prosody(self, mood=None):
+        row = (self.moods or {}).get(mood) or {}
+        return dict(rate=row.get("rate") or "+0%", pitch="+0Hz", volume="+0%")
+
+    @staticmethod
+    def _rate_to_speed(rate):
+        try:
+            r = str(rate).strip().replace("+", "")
+            return 1.0 if not r.endswith("%") else max(0.5, min(1.8, 1.0 + float(r[:-1]) / 100.0))
+        except Exception:  # noqa: BLE001
+            return 1.0
+
+    def words_for(self, path):
+        return []
+
+    def _ensure_ref_text(self):
+        if self.ref_text:
+            return self.ref_text
+        import soundfile as _sf
+        from faster_whisper import WhisperModel
+        from zhconv import convert as _zhconv
+        audio, sr = _sf.read(self.ref_file, dtype="float32")
+        m = WhisperModel("base", device="cpu", compute_type="int8")
+        segs, _ = m.transcribe(audio, language="zh")
+        cut, parts = 0.0, []
+        for sg in segs:
+            if sg.end <= 11.0:
+                parts.append(sg.text)
+                cut = sg.end
+            else:
+                break
+        self.ref_text = _zhconv("".join(parts).replace(" ", ""), "zh-cn")
+        return self.ref_text
+
+    def synth(self, text, path, mood=None):
+        import hashlib
+        import os as _os
+        import shutil
+        import wave
+        text = tts_text(text)
+        spd = self.speed * self._rate_to_speed(self.mood_prosody(mood)["rate"])
+        key = hashlib.sha1(f"f5|{self.ref_file}|{self.ref_text}|{spd:.2f}|{self.cfg_strength}|{text}".encode()).hexdigest()[:16]
+        cache_path = None
+        if self.cache:
+            base = self.cache_dir or _os.path.join(_os.path.dirname(path), "tts_cache")
+            _ensure_dir(_os.path.join(base, "x.wav"))
+            cache_path = _os.path.join(base, f"f5-{key}.wav")
+            if _os.path.exists(cache_path) and _os.path.getsize(cache_path) > 44:
+                self.cache_hits += 1
+                _ensure_dir(path)
+                shutil.copyfile(cache_path, path)
+                with wave.open(path, "rb") as _w:
+                    return _w.getnframes() / float(_w.getframerate())
+        wav, sr, _ = self._engine().infer(
+            ref_file=self.ref_file, ref_text=self._ensure_ref_text(),
+            gen_text=text, speed=spd, cfg_strength=self.cfg_strength,
+            file_wave=path)
+        if cache_path:
+            shutil.copyfile(path, cache_path)
+        with wave.open(path, "rb") as _w:
+            return _w.getnframes() / float(_w.getframerate())
+
+    def synth_all(self, items, jobs=None):
+        return [self.synth(it.get("text", ""), it["path"], it.get("mood"))
+                for it in (items or [])]
+
+
+# ------------------------------------------------------------------ Kokoro 本地音色
+
+class KokoroVoice:
+    """Kokoro-82M 本地离线音色：无网络可用，中文男女声（z* 系列）。
+
+    模型文件（默认项目根 models/kokoro/，可用 KOKORO_MODEL / KOKORO_VOICES 覆盖）：
+      kokoro-v1.0.onnx + voices.bin（speaches-ai/Kokoro-82M-v1.0-ONNX 配套格式）
+    voice.name 直接用 Kokoro 音色名（如 zm_yunyang / zf_xiaobei）。
+    mood 的 rate 映射 speed（+8% -> 1.08）；pitch/volume 忽略（模型只吃 speed）。
+    无词级时间戳：字幕回退镜头级（同 SilentVoice 路径）。
+    """
+
+    label = "Kokoro 本地"
+    persona = "本地离线合成（Kokoro-82M）"
+    preset = None
+    best_for = ()
+    words_enabled = False
+
+    _kokoro_singleton = None
+    _kokoro_args = None
+
+    def __init__(self, voice="zm_yunyang", rate="+0%", cache=True,
+                 cache_dir=None, moods=None, **_ignored):
+        self.voice = voice
+        self.name = voice
+        self.rate = rate
+        self.moods = moods or {}
+        self.cache = bool(cache)
+        self.cache_dir = cache_dir
+        self.last_words = []
+        self.words_by_path = {}
+        self.words_by_id = {}
+        self.cache_hits = 0
+        self.label = f"Kokoro {voice}"
+
+    # -- 模型懒加载（全局单例：首次 ~1s，之后瞬时）
+    def _engine(self):
+        import os as _os
+        d = _os.path.abspath(__file__)
+        root = None
+        for _ in range(7):  # 逐层向上找带 models/kokoro/voices.bin 的祖先
+            d = _os.path.dirname(d)
+            if _os.path.exists(_os.path.join(d, "models", "kokoro", "voices.bin")):
+                root = d
+                break
+        model = _os.environ.get("KOKORO_MODEL") or _os.path.join(root, "models", "kokoro", "kokoro-v1.0.onnx")
+        voices = _os.environ.get("KOKORO_VOICES") or _os.path.join(root, "models", "kokoro", "voices.bin")
+        if KokoroVoice._kokoro_singleton is None or KokoroVoice._kokoro_args != (model, voices):
+            from kokoro_onnx import Kokoro
+            KokoroVoice._kokoro_singleton = Kokoro(model, voices)
+            KokoroVoice._kokoro_args = (model, voices)
+        return KokoroVoice._kokoro_singleton
+
+    def mood_prosody(self, mood=None):
+        row = (self.moods or {}).get(mood) or {}
+        return dict(rate=row.get("rate") or self.rate,
+                    pitch="+0Hz", volume="+0%")
+
+    @staticmethod
+    def _rate_to_speed(rate):
+        try:
+            r = str(rate).strip().replace("+", "")
+            if r.endswith("%"):
+                return max(0.5, min(1.8, 1.0 + float(r[:-1]) / 100.0))
+            return 1.0
+        except Exception:  # noqa: BLE001
+            return 1.0
+
+    def words_for(self, path):
+        return []
+
+    def synth(self, text, path, mood=None):
+        import hashlib
+        import os as _os
+        import numpy as np
+        import soundfile as sf
+        text = tts_text(text)
+        speed = self._rate_to_speed(self.mood_prosody(mood)["rate"])
+        key = hashlib.sha1(f"{self.voice}|{speed:.3f}|{text}".encode()).hexdigest()[:16]
+        cache_path = None
+        if self.cache:
+            base = self.cache_dir or _os.path.join(_os.path.dirname(path), "tts_cache")
+            _ensure_dir(_os.path.join(base, "x.wav"))
+            cache_path = _os.path.join(base, f"kokoro-{key}.wav")
+            if _os.path.exists(cache_path) and _os.path.getsize(cache_path) > 44:
+                self.cache_hits += 1
+                _ensure_dir(path)
+                import shutil
+                import wave
+                shutil.copyfile(cache_path, path)
+                with wave.open(path, "rb") as _w:
+                    return _w.getnframes() / float(_w.getframerate())
+        audio, sr = self._engine().create(text, voice=self.voice, speed=speed, lang="zh")
+        audio = np.asarray(audio, dtype=np.float32)
+        _ensure_dir(path)
+        sf.write(path, audio, sr, subtype="PCM_16")
+        if cache_path:
+            sf.write(cache_path, audio, sr, subtype="PCM_16")
+        return len(audio) / float(sr)
+
+    def synth_all(self, items, jobs=None):
+        return [self.synth(it.get("text", ""), it["path"], it.get("mood"))
+                for it in (items or [])]
+
+
 class EdgeVoice:
     """edge-tts 神经音色：mood 情绪预设 + 重试 + 静音兜底 + 可选 wav 缓存。
 
@@ -1263,6 +1704,7 @@ class EdgeVoice:
     async def _synth_async(self, text, path, mood=None, allow_fallback=True):
         """单条：缓存 -> 重试 -> 失败降级静音。默认永不抛异常。"""
         _ensure_dir(path)
+        text = tts_text(text)
         try:
             return await self._attempt(text, path, mood)
         except Exception as e:  # noqa: BLE001
@@ -1349,9 +1791,122 @@ def build_voice(cfg):
       jobs: synth_all 默认并发度（默认 3）
     """
     cfg = dict(cfg or {})
-    engine = str(cfg.get("engine") or "edge").strip().lower()
+    # 默认引擎：fish（FishSpeech 本地克隆·小智台湾腔，2026-11-09 定稿）。
+    # 旧 content.json 没有 engine 字段也走 fish；显式 "engine": "edge" 仍可用。
+    # 依赖 fish-speech API 服务在跑；挂了会打印降级提示（见下面 except 分支）。
+    engine = str(cfg.get("engine") or "fish").strip().lower()
     if engine in ("silent", "none", "off", "mute", "empty"):
         return SilentVoice()
+    if engine in ("fish", "fishspeech"):
+        # 注意：fish 是显式指定的引擎，挂了必须 fail（2026-11-09 教训：
+        # 静默降级 edge 导致成片音色错误、用户听完才发现）
+        rf = cfg.get("ref_file")
+        if not rf:
+            raise SystemExit("[voice] engine fish 需要 voice.ref_file（参考音频）")
+        import os as _os
+        d = _os.path.abspath(__file__)
+        for _ in range(7):
+            d = _os.path.dirname(d)
+            if _os.path.exists(_os.path.join(d, rf)):
+                rf = _os.path.join(d, rf)
+                break
+        if not _os.path.exists(rf):
+            raise SystemExit(f"[voice] fish 参考音频不存在：{rf}")
+        import urllib.request as _ur
+        try:
+            _code = None
+            with _ur.urlopen("http://127.0.0.1:8080/v1/health", timeout=3) as _r:
+                _code = _r.status
+            if _code != 200:
+                raise OSError(f"health={_code}")
+        except Exception as _e:
+            raise SystemExit(
+                "[voice] FishSpeech 服务不可达（127.0.0.1:8080）——"
+                "先跑 fish-speech/start_server.sh，再重新渲染")
+        try:
+            rf = cfg.get("ref_file")
+            if not rf:
+                raise ValueError('engine fish 需要 voice.ref_file（参考音频）与已启动的 fish-speech API 服务')
+            preset = resolve_preset(cfg)
+            mood_tuning = cfg.get("mood_tuning") or {}
+            if not isinstance(mood_tuning, dict):
+                mood_tuning = {}
+            return FishVoice(
+                ref_file=rf, ref_text=cfg.get("ref_text"),
+                temperature=float(cfg.get("temperature", 0.7) or 0.7),
+                top_p=float(cfg.get("top_p", 0.7) or 0.7),
+                cache=cfg.get("cache", True),
+                cache_dir=cfg.get("cache_dir") or None,
+                moods=build_moods(preset, mood_tuning, {}),
+            )
+        except Exception as e:  # noqa: BLE001
+            print(f"[voice] fish 不可用（{e}）", flush=True)
+    if engine in ("doubao", "volc", "volcengine"):
+        try:
+            token = cfg.get("access_token") or cfg.get("token")
+            if not token:
+                raise ValueError("engine doubao 需要 voice.access_token（火山控制台获取）")
+            preset = resolve_preset(cfg)
+            mood_tuning = cfg.get("mood_tuning") or {}
+            if not isinstance(mood_tuning, dict):
+                mood_tuning = {}
+            _offset = {}
+            if cfg.get("rate") not in (None, ""):
+                _offset["rate"] = normalize_prosody("rate", cfg.get("rate"), "+0%")
+            return DoubaoVoice(
+                access_token=token, app_id=cfg.get("app_id", ""),
+                cluster=cfg.get("cluster", "volcano_tts"),
+                voice=cfg.get("voice") or cfg.get("name") or "zh_female_roumei_emo_v2_mars_bigtts",
+                speed=float(cfg.get("speed", 1.0) or 1.0),
+                cache=cfg.get("cache", True),
+                cache_dir=cfg.get("cache_dir") or None,
+                moods=build_moods(preset, mood_tuning, _offset),
+            )
+        except Exception as e:  # noqa: BLE001
+            print(f"[voice] doubao 不可用（{e}）", flush=True)
+    if engine in ("f5", "f5-tts", "clone"):
+        try:
+            rf = cfg.get("ref_file")
+            if not rf:
+                raise ValueError("engine f5 需要 voice.ref_file（6-12s 参考音频）")
+            preset = resolve_preset(cfg)
+            mood_tuning = cfg.get("mood_tuning") or {}
+            if not isinstance(mood_tuning, dict):
+                mood_tuning = {}
+            _offset = {}
+            if cfg.get("rate") not in (None, ""):
+                _offset["rate"] = normalize_prosody("rate", cfg.get("rate"), "+0%")
+            return F5TTSVoice(
+                ref_file=rf, ref_text=cfg.get("ref_text"),
+                speed=float(cfg.get("speed", 1.0) or 1.0),
+                cfg_strength=float(cfg.get("cfg_strength", 2.0) or 2.0),
+                diffusion_steps=int(cfg.get("diffusion_steps", 30) or 30),
+                cache=cfg.get("cache", True),
+                cache_dir=cfg.get("cache_dir") or None,
+                moods=build_moods(preset, mood_tuning, _offset),
+            )
+        except Exception as e:  # noqa: BLE001
+            print(f"[voice] f5 不可用（{e}），降级 edge", flush=True)
+    if engine in ("kokoro", "local"):
+        try:
+            name = str(cfg.get("name") or "zm_yunyang").strip()
+            preset = resolve_preset(cfg)
+            base = (VOICE_PRESETS.get(preset or "", {}) or {}).get("base") or {}
+            mood_tuning = cfg.get("mood_tuning") or {}
+            if not isinstance(mood_tuning, dict):
+                mood_tuning = {}
+            _offset = {}
+            if cfg.get("rate") not in (None, ""):
+                _offset["rate"] = normalize_prosody("rate", cfg.get("rate"), "+0%")
+            return KokoroVoice(
+                voice=name,
+                rate=normalize_prosody("rate", cfg.get("rate"), base.get("rate", "+0%")),
+                cache=cfg.get("cache", True),
+                cache_dir=cfg.get("cache_dir") or None,
+                moods=build_moods(preset, mood_tuning, _offset),
+            )
+        except Exception as e:  # noqa: BLE001
+            print(f"[voice] kokoro 不可用（{e}），降级 edge", flush=True)
     cache = cfg.get("cache", True)
     cache_dir = cfg.get("cache_dir") or None
     if isinstance(cache, str):

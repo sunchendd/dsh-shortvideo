@@ -1,0 +1,254 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<!-- fx-template land-kpi：横屏指标盘。三张玻璃 KPI 卡 + 巨数 tabular 卷动 + 涨跌徽标 + 核心卡强调 -->
+<style>
+html,body{margin:0;padding:0;width:1920px;height:1080px;overflow:hidden;background:#F7F8FA;
+  -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+:root{--bg:#F7F8FA;--accent:#30A2FF;--accent-d:#0E86E0;--accent-l:#9CCBFF;--amber:#FDB515;
+  --ink:#15171C;--dim:#5A6472;--faint:#9AA3B2;--line:#E3E7EE;--glass:rgba(255,255,255,.72)}
+#stage{position:relative;width:1920px;height:1080px;overflow:hidden;transform-origin:50% 50%;
+  font-family:-apple-system,"PingFang SC","Noto Sans SC","Helvetica Neue",Arial,sans-serif;color:var(--ink)}
+#bg{position:absolute;inset:0;background:
+  
+  radial-gradient(1150px 740px at 88% -12%,rgba(48,162,255,.14),transparent 62%),
+  radial-gradient(980px 680px at -6% 112%,rgba(253,181,21,.12),transparent 58%),
+  linear-gradient(158deg,#FAFBFD 0%,#F4F6FA 46%,#EDF1F7 100%)}
+#grid{position:absolute;inset:0;background-image:
+  linear-gradient(to right,rgba(21,23,28,.032) 1px,transparent 1px),
+  linear-gradient(to bottom,rgba(21,23,28,.032) 1px,transparent 1px);
+  background-size:96px 96px;background-position:48px 48px}
+/* 可选底图（BACKGROUND 参数）：原图 30% 叠在浅底上 + 上下浅色渐变遮罩保字区对比 */
+#bgphoto{display:none;position:absolute;inset:0;background-size:cover;background-position:center;
+  opacity:.3;pointer-events:none}
+#bgveil{display:none;position:absolute;inset:0;pointer-events:none;background:
+  linear-gradient(180deg,rgba(247,248,250,.94) 0%,rgba(247,248,250,.42) 24%,
+                  rgba(247,248,250,.34) 55%,rgba(247,248,250,.88) 100%)}
+.glass{background:#FFFFFF;
+  border:1px solid var(--line);border-radius:20px;
+  box-shadow:0 1px 2px rgba(21,23,28,.04),0 18px 44px rgba(21,23,28,.08),
+             inset 0 1px 0 rgba(255,255,255,.9)}
+.tag{display:inline-flex;align-items:center;gap:10px;height:46px;padding:0 22px;border-radius:999px;
+  font-size:21px;font-weight:800;letter-spacing:.14em;color:var(--dim);
+  background:#FFFFFF;border:1px solid var(--line);white-space:nowrap}
+.tag.blue{background:var(--accent);border-color:var(--accent);color:#fff;
+  box-shadow:0 8px 20px rgba(48,162,255,.35)}
+.tag.amber{background:var(--amber);border-color:var(--amber);color:#15171C;
+  box-shadow:0 8px 20px rgba(253,181,21,.35)}
+.num{font-variant-numeric:tabular-nums}
+header{position:absolute;left:96px;right:320px;top:92px;display:flex;align-items:center;gap:24px;opacity:0}
+#meta{font-size:23px;font-weight:600;color:var(--dim);letter-spacing:.06em;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:1}
+#title{position:absolute;left:96px;top:180px;width:1500px;font-size:60px;line-height:1.32;
+  font-weight:800;letter-spacing:-.02em;text-wrap:balance}
+.tline{display:block;opacity:0;transform:translateY(24px)}
+.hl{position:relative;white-space:nowrap}
+.hl i{position:absolute;left:-2px;right:-2px;bottom:2px;height:12px;border-radius:6px;
+  background:linear-gradient(90deg,rgba(253,181,21,.9),rgba(253,181,21,.55));
+  transform:scaleX(0);transform-origin:left center;z-index:-1}
+/* KPI 卡 */
+#kpis{position:absolute;left:96px;top:340px;width:1728px;height:404px;box-sizing:border-box}
+.kpi{position:absolute;top:0;width:576px;height:404px;box-sizing:border-box;padding:36px 44px;
+  opacity:0;transform:translateY(28px) scale(.95);background:none;border:none;box-shadow:none;border-radius:0}
+.kpi + .kpi{border-left:1px solid var(--line)}
+.kpi.hero{background:#F3F9FF}
+.kpi .lb{font-size:22px;font-weight:800;letter-spacing:.2em;color:var(--dim);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.kpi .lbrow{display:flex;align-items:center;justify-content:space-between}
+.kpi.hero .lbrow{padding-right:160px}   /* 让位右上角「核心指标」徽标，防文字钻到徽标下 */
+.kpi .lbtick{width:44px;height:5px;border-radius:3px;background:var(--accent);
+  transform:scaleX(0);transform-origin:left center}
+.kpi .badge{position:absolute;right:30px;top:30px;transform:scale(.85);opacity:0}
+.kpi .badge .tag{height:40px;font-size:18px;letter-spacing:.1em;padding:0 16px}
+.kpi .vrow{margin-top:44px;display:flex;align-items:baseline;gap:10px}
+.kpi .vrow b{font-size:118px;font-weight:800;letter-spacing:-.03em;line-height:1.15;
+  font-variant-numeric:tabular-nums;color:var(--ink)}
+.kpi .vrow em{font-style:normal;font-size:40px;font-weight:800;color:var(--dim);line-height:1.15}
+.kpi .drow{margin-top:30px;display:flex;align-items:center;gap:14px}
+.kpi .drow .tri{width:0;height:0;border-left:11px solid transparent;border-right:11px solid transparent}
+.kpi .drow .tri.up{border-bottom:18px solid var(--accent)}
+.kpi .drow .tri.down{border-top:18px solid var(--accent)}
+.kpi .drow .tri.up.bad{border-bottom-color:#C77700}
+.kpi .drow .tri.down.bad{border-top-color:#C77700}
+.kpi .drow .dv{font-size:34px;font-weight:800;font-variant-numeric:tabular-nums;color:var(--accent-d)}
+.kpi .drow .dv.bad{color:#C77700}
+.kpi .drow .vs{font-size:21px;font-weight:600;color:var(--faint);letter-spacing:.06em}
+.kpi .foot{position:absolute;left:40px;right:40px;bottom:30px;border-top:1px solid var(--line);
+  padding-top:18px;display:flex;justify-content:space-between;align-items:center;
+  font-size:19px;font-weight:700;color:var(--faint);letter-spacing:.1em;opacity:0}
+.kpi .foot i{width:14px;height:14px;border-radius:5px;background:rgba(48,162,255,.2)}
+.kpi .foot i.ok{background:rgba(48,162,255,.85)}
+#note{position:absolute;left:96px;top:800px;display:flex;align-items:center;gap:16px;opacity:0;
+  transform:translateY(14px)}
+#note b{width:12px;height:12px;border-radius:50%;background:var(--amber);
+  box-shadow:0 0 0 5px rgba(253,181,21,.18)}
+#note span{font-size:25px;font-weight:600;color:var(--dim);letter-spacing:.02em}
+#particles{position:absolute;inset:0;pointer-events:none}
+.pd{position:absolute;left:0;top:0;border-radius:50%;will-change:transform,opacity}
+
+/* 合成器提升：动效元素不随帧重光栅化（4K 逐帧截屏的稳定性关键） */
+header,.tag,.tline,.kpi,.lbtick,.badge,.tri,.dv,.vs,.foot,#note{will-change:transform,opacity}
+.vrow b,.vrow em,.dv{will-change:transform,opacity}
+</style></head>
+<body>
+<div id="stage">
+  <div id="bg" data-audit-ignore></div><div id="bgphoto" data-audit-ignore></div><div id="bgveil" data-audit-ignore></div><div id="grid" data-audit-ignore></div>
+      <header>
+    <span class="tag blue" id="kick">上线结果</span>
+    <span id="meta">样片数据 · 口径见注脚</span>
+  </header>
+  <div id="title"></div>
+  <div id="kpis" class="glass"></div>
+  <div id="note"><b></b><span>P99 / 峰值显存为演示占位数据；吞吐 5.2× 来自 vLLM 论文 Fig.8</span></div>
+  <div id="particles" data-audit-ignore></div>
+</div>
+<script>
+// 确定性动效：seek(t) 只依赖 t；禁 rAF / Date.now / CSS animation 自动播放。
+const TITLE = "上线之后，三项指标同时变好";
+const HL = "同时变好";
+const ITEMS = [["P99 尾延迟", "38", "ms", "-12%", true], ["吞吐", "5.2", "×", "+420%", true], ["峰值显存", "61", "GiB", "-9%", true]];        // [[指标名, 数值, 单位, 涨跌, 是否向好], ...]
+const DURATION = 8.5;
+
+// 可选底图：BACKGROUND = 项目根相对路径（或 file:/// 绝对路径），留空保持纯色底
+const BG = "";
+if (BG) {
+  // 项目根 = 去掉 examples/fx/<slug>/<file> 后缀的 location；相对路径从根解析
+  const root = location.href.replace(/examples\/fx\/[^/]+\/[^/?#]+$/, "");
+  const bgurl = /^(file:|\/|https?:)/.test(BG) ? BG : new URL(BG, root).href;
+  const ph = document.getElementById("bgphoto");
+  ph.style.backgroundImage = 'url("' + bgurl + '")';
+  ph.style.display = "block";
+  document.getElementById("bgveil").style.display = "block";
+}
+
+const clamp01 = p => Math.min(1, Math.max(0, p));
+const eo3 = p => 1 - Math.pow(1 - p, 3);
+const eio = p => p < .5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
+const spring = p => { p = clamp01(p); return 1 + 2.2 * Math.pow(p - 1, 3) + 1.2 * Math.pow(p - 1, 2); };
+const fmt = (v, d) => v.toFixed(d).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+
+// 标题：整行淡入上浮（不裁切）+ 关键词划线
+const titleBox = document.getElementById("title");
+const lineEls = [];
+TITLE.split(/<br\s*\/?>/i).forEach(line => {
+  const inner = document.createElement("span"); inner.className = "tline";
+  let mark = null;
+  if (HL && line.indexOf(HL) >= 0) {
+    const at = line.indexOf(HL);
+    mark = document.createElement("span"); mark.className = "hl";
+    mark.appendChild(document.createTextNode(HL));
+    const bar = document.createElement("i"); mark.appendChild(bar);
+    inner.appendChild(document.createTextNode(line.slice(0, at)));
+    inner.appendChild(mark);
+    inner.appendChild(document.createTextNode(line.slice(at + HL.length)));
+  } else inner.appendChild(document.createTextNode(line));
+  titleBox.appendChild(inner);
+  lineEls.push({ line: inner, bar: mark ? mark.querySelector("i") : null });
+});
+// 文本预算：标题超过 2 行（>170px）自动缩到 40px，保证压在 KPI 区(340px)之上
+if (titleBox.getBoundingClientRect().height > 170) titleBox.style.fontSize = "40px";
+
+// KPI 卡：中间一张为核心卡（hero）
+const kW = 576, kGap = 0;
+const heroIdx = Math.min(1, ITEMS.length - 1);
+const kpisBox = document.getElementById("kpis");
+const kEls = [];
+ITEMS.forEach((it, i) => {
+  const isHero = i === heroIdx;
+  const el = document.createElement("div");
+  el.className = "kpi glass" + (isHero ? " hero" : "");
+  el.style.left = (i * (kW + kGap)).toFixed(1) + "px";
+  const good = it[4] === undefined ? true : !!it[4];
+  const dv = String(it[3] === undefined ? "" : it[3]);
+  const up = !/^-/.test(dv);
+  el.innerHTML =
+    '<div class="lbrow"><span class="lb">' + it[0] + '</span>' +
+    '<span class="lbtick"></span></div>' +
+    (isHero ? '<span class="badge"><span class="tag amber">核心指标</span></span>' : '') +
+    '<div class="vrow"><b class="num">0</b><em>' + (it[2] || "") + '</em></div>' +
+    '<div class="drow"><span class="tri ' + (up ? "up" : "down") + (good ? "" : " bad") + '"></span>' +
+    '<span class="dv num' + (good ? "" : " bad") + '">' + dv + '</span>' +
+    '<span class="vs">vs 基线</span></div>' +
+    '<div class="foot"><span>BASE → NOW</span><i class="' + (good ? "ok" : "") + '"></i></div>';
+  kpisBox.appendChild(el);
+  const valStr = String(it[1]);
+  kEls.push({ el, val: el.querySelector(".vrow b"), valStr,
+              dec: (valStr.split(".")[1] || "").length,
+              num: parseFloat(valStr) || 0,
+              tick: el.querySelector(".lbtick"), badge: el.querySelector(".badge"),
+              tri: el.querySelector(".tri"), dvEl: el.querySelector(".dv"),
+              vs: el.querySelector(".vs"), foot: el.querySelector(".foot") });
+});
+// 粒子
+const pBox = document.getElementById("particles");
+const prand = (n => () => { n ^= n << 13; n ^= n >>> 17; n ^= n << 5; n >>>= 0; return n / 4294967296; })(9133);
+const parts = [];
+for (let i = 0; i < 14; i++) {
+  const d = document.createElement("div"); d.className = "pd";
+  const r = 3 + prand() * 4; d.style.width = r + "px"; d.style.height = r + "px";
+  d.style.background = prand() > .78 ? "rgba(253,181,21,.9)" : "rgba(48,162,255,.9)";
+  pBox.appendChild(d);
+  parts.push({ el: d, x0: prand() * 100, y0: prand() * 100, vy: .5 + prand() * .75,
+               ax: .6 + prand() * 1.1, w1: .3 + prand() * .4, p1: prand() * 6.28,
+               w2: .6 + prand() * .8, p2: prand() * 6.28 });
+}
+
+const stage = document.getElementById("stage");
+const headerEl = document.querySelector("header");
+const kick = document.getElementById("kick"), meta = document.getElementById("meta");
+const note = document.getElementById("note");
+
+window.__fx = { duration: DURATION, seek(t) {
+  // 连续型写手统一 15Hz 量化：奇数帧零失效，降低 4K 软件合成压力（结果仍只依赖 t）
+  const tq = Math.floor(t * 15) / 15;
+  const bp = clamp01((t - DURATION * .85) / (DURATION * .15));
+  stage.style.transform = "scale(" + (1 + .012 * eio(bp)).toFixed(5) + ")";
+  const kp = spring(clamp01((t - .05) / .5));
+  kick.style.opacity = clamp01((t - .05) / .3).toFixed(3);
+  kick.style.transform = "scale(" + (.86 + .14 * kp).toFixed(4) + ")";
+  meta.style.opacity = (eo3(clamp01((t - .22) / .5)) * .95).toFixed(3);
+  headerEl.style.opacity = eo3(clamp01((t - .05) / .4)).toFixed(3);
+  lineEls.forEach((L, i) => {
+    const p = eo3(clamp01((t - .14 - i * .09) / .4));
+    L.line.style.opacity = p.toFixed(3);
+    L.line.style.transform = "translateY(" + (24 * (1 - p)).toFixed(2) + "px)";
+    if (L.bar) L.bar.style.transform = "scaleX(" + eo3(clamp01((t - .5 - i * .09) / .5)).toFixed(4) + ")";
+  });
+  // KPI 卡：依次 spring 落位 → 指标名淡入 + 刻度短杠 → 巨数卷动 → 涨跌徽标弹入 → 卡脚浮现
+  const T0 = .5, TS = .15;
+  kEls.forEach((k, i) => {
+    const p = spring(clamp01((t - T0 - i * TS) / .65));
+    k.el.style.opacity = clamp01((t - T0 - i * TS) / .4).toFixed(3);
+    k.el.style.transform = "translateY(" + (28 * (1 - clamp01((t - T0 - i * TS) / .65))).toFixed(2) +
+      "px) scale(" + (.95 + .05 * p).toFixed(4) + ")";
+    k.tick.style.transform = "scaleX(" + eo3(clamp01((t - T0 + .15 - i * TS) / .4)).toFixed(4) + ")";
+    if (k.badge) {
+      const bp2 = spring(clamp01((t - T0 + .3 - i * TS) / .45));
+      k.badge.style.opacity = bp2 > .1 ? bp2.toFixed(3) : "0";
+      k.badge.style.transform = "scale(" + (.85 + .15 * bp2).toFixed(4) + ")";
+    }
+    // 巨数：卡落位后 0.35s 开始卷 1.1s
+    const np = eo3(clamp01((t - T0 + .35 - i * TS) / 1.1));
+    k.val.textContent = fmt(k.num * np, k.dec);  // np 随 t 连续，但 textContent 在 15Hz 量化下才变化
+    // 涨跌徽标：数字到位后 spring 弹出
+    const dp = spring(clamp01((t - T0 + 1.15 - i * TS) / .45));
+    k.tri.style.opacity = dp > .1 ? dp.toFixed(3) : "0";
+    k.dvEl.style.opacity = dp > .1 ? dp.toFixed(3) : "0";
+    k.tri.style.transform = "scale(" + dp.toFixed(4) + ")";
+    k.vs.style.opacity = eo3(clamp01((t - T0 + 1.25 - i * TS) / .4)).toFixed(3);
+    k.foot.style.opacity = eo3(clamp01((t - T0 + 1.45 - i * TS) / .5)).toFixed(3);
+  });
+  const np2 = eo3(clamp01((t - 2.4) / .6));
+  note.style.opacity = np2.toFixed(3);
+  note.style.transform = "translateY(" + (14 * (1 - np2)).toFixed(2) + "px)";
+  for (const p of parts) {
+    const y = ((p.y0 - tq * p.vy) % 100 + 100) % 100;
+    const x = p.x0 + Math.sin(tq * p.w1 + p.p1) * p.ax;
+    const px = Math.min(1908, Math.max(8, x / 100 * 1920));
+    let py = Math.min(1064, Math.max(8, y / 100 * 1080));
+    if (px > 1655 && py < 175) py = 175;   // 避让右上角 AI 配音角标区
+    p.el.style.transform = "translate3d(" + px.toFixed(1) + "px," + py.toFixed(1) + "px,0)";
+    p.el.style.opacity = (.09 + .15 * (0.5 + 0.5 * Math.sin(tq * p.w2 + p.p2))).toFixed(3);
+  }
+}};
+</script>
+</body></html>

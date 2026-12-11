@@ -1827,7 +1827,7 @@ function switchTab(t) {
   stopHoverPreview();   // 卡片正被 hover 时切页，mouseleave 不保证触发，试播会残留解码
   document.body.dataset.tab = t;
   document.querySelectorAll("#vtab [data-tab]").forEach((x) => x.classList.toggle("on", x.dataset.tab === t));
-  const names = { gen: "生成素材", lib: "素材库", cut: "剪辑" };
+  const names = { gen: "生成素材", ai: "AI 视频", lib: "素材库", cut: "剪辑" };
   const vt = document.getElementById("viewTag");
   if (vt) vt.textContent = names[t] || t;
   // 标签页显隐：body[data-tab] 管顶栏控件，.active 管页面本体——缺一不可
@@ -2415,6 +2415,180 @@ function wizFillFinal() {
   document.getElementById("wizDone").hidden = false;
 }
 
+/* ============================================================
+   AI 视频（文生视频 · RunComfy 云端）
+   ------------------------------------------------------------
+   一句话 → 选模型 → /api/t2v/generate → 轮询 /api/t2v/jobs →
+   完成（服务端已注册进素材池）→ 卡片内直接预览，回「剪辑」串排。
+   未登录 / CLI 缺失走 aiWarn 红条显式提示，绝不静默。
+   ============================================================ */
+const T2V = { models: [], st: null, jobs: [], timer: 0 };
+
+function t2vModel() {
+  return T2V.models.find((m) => m.id === $("#aiModel").value) || T2V.models[0] || null;
+}
+
+/** 按模型重建时长选项，并把该模型不吃的参数显式置灰（不是悄悄丢弃）。 */
+function t2vFillDur() {
+  const m = t2vModel();
+  const acc = (m && m.accepts) || [];
+  const dur = $("#aiDur");
+  const cands = [5, 8, 10, 12, 15, (m && m.max_duration) || 15].filter((d, i, a) => d <= a[a.length - 1]);
+  const uniq = [...new Set(cands)].sort((a, b) => a - b);
+  const want = m ? (m.default_duration || uniq[0]) : 8;
+  dur.innerHTML = uniq.map((d) => `<option value="${d}"${d === want ? " selected" : ""}>${d} 秒</option>`).join("");
+  $("#aiDur").disabled = !acc.includes("duration");
+  $("#aiAspect").disabled = !acc.includes("aspect_ratio");
+  $("#aiRes").disabled = !acc.includes("resolution");
+  $("#aiSeed").disabled = !acc.includes("seed");
+}
+
+async function t2vLoadStatus() {
+  try {
+    const st = await jget("/api/t2v/status");
+    T2V.st = st;
+    T2V.models = st.models || [];
+    const sel = $("#aiModel");
+    sel.innerHTML = T2V.models.map((m) => `<option value="${esc(m.id)}">${esc(m.label)}</option>`).join("");
+    t2vFillDur();
+    const warn = $("#aiWarn");
+    if (!st.cli_found) {
+      warn.hidden = false;
+      warn.textContent = "runcomfy CLI 未安装：终端跑一次 npm i -g @runcomfy/cli，装完刷新本页。";
+    } else if (!st.logged_in) {
+      warn.hidden = false;
+      warn.textContent = "RunComfy 未登录：终端跑一次 runcomfy login（浏览器设备码授权），或设 RUNCOMFY_TOKEN。登录后刷新本页即可生成。";
+    } else {
+      warn.hidden = true;
+    }
+  } catch { /* 服务没起：点生成会再报具体错误 */ }
+}
+
+function t2vRender() {
+  const wrap = $("#aiJobs");
+  const jobs = T2V.jobs || [];
+  $("#aiEmpty").hidden = jobs.length > 0;
+  $("#aiCount").textContent = jobs.length ? `（${jobs.length}）` : "";
+  wrap.innerHTML = jobs.map((j) => {
+    const tag = j.status === "running" ? '<span class="jtag running">生成中…</span>'
+      : j.status === "done" ? '<span class="jtag done">完成 · 已进素材库</span>'
+      : j.status === "failed" ? '<span class="jtag failed">失败</span>'
+      : j.status === "cancelled" ? '<span class="jtag failed">已取消</span>'
+      : j.status === "cancelling" ? '<span class="jtag running">取消中…</span>'
+      : '<span class="jtag running">排队中</span>';
+    const video = j.media_id
+      ? `<video controls preload="metadata" src="/api/media/file?id=${encodeURIComponent(j.media_id)}"></video>`
+      : "";
+    const created = (() => { const t = new Date(String(j.created || "").replace(" ", "T")); return isNaN(t) ? "" : Math.max(0, Math.round((Date.now() - t.getTime()) / 1000)); })();
+    const meta = `${esc(j.label || j.endpoint || "")} · ${j.params ? Object.entries(j.params).filter(([k]) => k !== "audio_url").map(([k, v]) => `${k}=${v}`).join(" · ") : ""}`;
+    const err = j.error ? `<div class="jerr">${esc(j.error)}</div>` : "";
+    const btns = [];
+    if (j.status === "done") {
+      btns.push(`<button type="button" class="tbtn" data-act="golib" data-id="${esc(j.id)}">去素材库</button>`);
+    }
+    if (j.status === "running" || j.status === "queued" || j.status === "cancelling") {
+      btns.push(`<button type="button" class="tbtn" data-act="cancel" data-id="${esc(j.id)}" ${j.status === "cancelling" ? "disabled" : ""}>取消</button>`);
+    }
+    if (j.status === "failed") {
+      btns.push(`<button type="button" class="tbtn" data-act="retry" data-id="${esc(j.id)}">回填重试</button>`);
+    }
+    btns.push(`<button type="button" class="tbtn" data-act="del" data-id="${esc(j.id)}">删记录</button>`);
+    const running = j.status === "running" ? `<div class="jmeta">已用时 ${created}s</div>` : "";
+    return `<div class="jobcard">${video}<div class="jbody">
+      <div>${tag}</div>
+      <div class="jprompt">${esc(j.prompt)}</div>
+      <div class="jmeta">${esc(meta)}</div>
+      ${running}${err}
+      <div class="jrow">${btns.join("")}</div>
+    </div></div>`;
+  }).join("");
+}
+
+/** 状态变化后同步素材库（done 的成片服务端已 _media_register）。 */
+async function t2vRefreshPool() {
+  try {
+    const d = await jget("/api/media/list");
+    M.media = d.media || [];
+    M.folders = d.folders || [];
+    renderPool();
+  } catch { /* 素材库刷新失败不致命 */ }
+}
+
+async function t2vPoll() {
+  try {
+    const d = await jget("/api/t2v/jobs");
+    const before = JSON.stringify((T2V.jobs || []).map((j) => `${j.id}:${j.status}`));
+    T2V.jobs = d.jobs || [];
+    t2vRender();
+    const after = JSON.stringify(T2V.jobs.map((j) => `${j.id}:${j.status}`));
+    if (before !== after) {
+      if (T2V.jobs.some((j) => j.status === "done")) t2vRefreshPool();
+      if ((T2V.jobs || []).some((j) => j.status === "done" || j.status === "failed")) toast("AI 视频任务有更新");
+    }
+    const running = T2V.jobs.some((j) => ["running", "queued", "cancelling"].includes(j.status));
+    if (running && !T2V.timer) T2V.timer = setInterval(t2vPoll, 3000);
+    if (!running && T2V.timer) { clearInterval(T2V.timer); T2V.timer = 0; }
+  } catch { /* 服务没起：静默，下轮再试 */ }
+}
+
+async function t2vGenerate() {
+  const m = t2vModel();
+  const body = {
+    prompt: $("#aiPrompt").value,
+    model: m ? m.id : undefined,
+    duration: Number($("#aiDur").value) || undefined,
+    aspect_ratio: $("#aiAspect").disabled ? undefined : $("#aiAspect").value,
+    resolution: $("#aiRes").disabled ? undefined : $("#aiRes").value,
+    seed: $("#aiSeed").value.trim() || undefined,
+  };
+  $("#aiGo").disabled = true;
+  try {
+    await jpost("/api/t2v/generate", body);
+    toast("已提交生成：" + (m ? m.label : ""));
+    t2vPoll();
+  } catch (e) {
+    toast(e.message, true);
+  } finally {
+    $("#aiGo").disabled = false;
+  }
+}
+
+function bindT2V() {
+  // 成片被删后的占位：资源错误不冒泡，用捕获阶段接住，把坏 video 换成一行说明
+  document.addEventListener("error", (ev) => {
+    const v = ev.target;
+    if (v && v.tagName === "VIDEO" && v.closest(".jobcard")) {
+      const d = document.createElement("div");
+      d.className = "jerr";
+      d.textContent = "成片已从素材库删除";
+      v.replaceWith(d);
+    }
+  }, true);
+  $("#aiModel").onchange = t2vFillDur;
+  $("#aiGo").onclick = t2vGenerate;
+  $("#aiJobs").onclick = async (ev) => {
+    const b = ev.target.closest("[data-act]");
+    if (!b) return;
+    const id = b.dataset.id;
+    try {
+      if (b.dataset.act === "golib") switchTab("lib");
+      else if (b.dataset.act === "cancel") { await jpost("/api/t2v/cancel", { id }); toast("已请求取消"); t2vPoll(); }
+      else if (b.dataset.act === "del") { await jpost("/api/t2v/delete", { id }); t2vPoll(); }
+      else if (b.dataset.act === "retry") {
+        const j = T2V.jobs.find((x) => x.id === id);
+        if (j) {
+          $("#aiPrompt").value = j.prompt || "";
+          if (T2V.models.some((mm) => mm.id === j.model)) $("#aiModel").value = j.model;
+          t2vFillDur();
+          switchTab("ai");
+        }
+      }
+    } catch (e) { toast(e.message, true); }
+  };
+  t2vLoadStatus();
+  t2vPoll();
+}
+
 /* ------------------------------------------------------------ 绑定 */
 /** 快捷键速查弹层（? / ⌨ 按钮呼出）。 */
 function toggleKeys(force) {
@@ -2426,6 +2600,21 @@ function toggleKeys(force) {
 function bindUI() {
   bindTabs();
   bindMaterial();
+  bindT2V();
+  // 主题切换：浅色（默认）↔ 深色，记 localStorage；按钮文案提示"点了会去哪"
+  const btnTheme = $("#btnTheme");
+  if (btnTheme) {
+    const paintThemeIcon = () => {
+      btnTheme.textContent = document.documentElement.dataset.theme === "light" ? "🌙" : "☀️";
+    };
+    btnTheme.onclick = () => {
+      const next = document.documentElement.dataset.theme === "light" ? "dark" : "light";
+      document.documentElement.dataset.theme = next;
+      try { localStorage.setItem("sv_theme", next); } catch { /* 隐私模式存不了就算了 */ }
+      paintThemeIcon();
+    };
+    paintThemeIcon();
+  }
   $("#btnUndo").onclick = undo;
   $("#btnRedo").onclick = redo;
   $("#btnExport").onclick = () => openExport("");
