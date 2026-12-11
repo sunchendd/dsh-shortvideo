@@ -1,0 +1,190 @@
+{
+ "id": "w161619",
+ "mode": "sentence",
+ "orientation": "landscape",
+ "res": {
+  "w": 1920,
+  "h": 1080
+ },
+ "name": "fusionxpark-gb10-promo",
+ "shots": [
+  {
+   "i": 0,
+   "text": "1 PFLOP，塞进1.2kg？",
+   "note": "模板 land-hook · ",
+   "dur": 5.0,
+   "html": "shot-0.html",
+   "state": "ready",
+   "template": "land-hook",
+   "params": {
+    "KICKER": "超聚变 FusionXpark GB10",
+    "TITLE": "桌面AI超级计算机",
+    "SUB": "NVIDIA GB10 Grace Blackwell超级芯片",
+    "BIGNUM": 1,
+    "BIGDEC": 0,
+    "BIGUNIT": "PFLOP",
+    "BIGLABEL": "FP4 AI算力",
+    "BIGTAG": "FP4精度",
+    "BAR1": "基准桌面平台",
+    "BAR2": "GB10 FP4算力",
+    "FRAC1": 0.2,
+    "FRAC2": 1,
+    "V1": 0.2,
+    "V2": 1,
+    "DELTATAG": "桌面级新基准",
+    "CHIPS": [
+     "128GB统一内存",
+     "150mm见方",
+     "仅1.2kg"
+    ],
+    "SRCTAG": "NVIDIA GB10",
+    "FOOTA": "预装DGX OS",
+    "FOOTB": "开箱即用",
+    "HL": "#FFB300",
+    "BACKGROUND": "深空黑",
+    "META": "把AI超算放进桌面",
+    "DURATION": 5.0
+   }
+  },
+  {
+   "i": 1,
+   "text": "FP4精度，1 PFLOP算力",
+   "note": "模板 land-kpi · ",
+   "dur": 5.0,
+   "html": "shot-1.html",
+   "state": "ready",
+   "template": "land-kpi",
+   "params": {
+    "KICKER": "核心算力",
+    "TITLE": "一颗芯片，超算算力",
+    "ITEMS": [
+     {
+      "label": "FP4算力",
+      "value": 1,
+      "unit": "PFLOP",
+      "delta": "GB10芯片"
+     },
+     {
+      "label": "统一内存",
+      "value": 128,
+      "unit": "GB",
+      "delta": "统一架构"
+     },
+     {
+      "label": "整机重量",
+      "value": 1.2,
+      "unit": "kg",
+      "delta": "桌面级"
+     }
+    ],
+    "NOTE": "算力口径：FP4精度",
+    "META": "NVIDIA GB10 Grace Blackwell",
+    "HL": "#FFB300",
+    "BACKGROUND": "深空黑",
+    "DURATION": 5.0
+   }
+  },
+  {
+   "i": 2,
+   "text": "本地微调200B大模型",
+   "note": "模板 land-split · ",
+   "dur": 5.0,
+   "html": "shot-2.html",
+   "state": "ready",
+   "template": "land-split",
+   "params": {
+    "KICKER": "统一内存优势",
+    "TITLE": "128GB内存，200B微调",
+    "VALUE": 200,
+    "UNIT": "B",
+    "DEC": 0,
+    "LABEL": "可微调大模型参数",
+    "SUBMETA": "128GB统一内存",
+    "ITEMS": [
+     {
+      "icon": "chip",
+      "title": "开发者",
+      "desc": "私有模型本地微调"
+     },
+     {
+      "icon": "db",
+      "title": "科研教育",
+      "desc": "实验室级训练平台"
+     },
+     {
+      "icon": "bolt",
+      "title": "边缘AI",
+      "desc": "现场智能部署"
+     }
+    ],
+    "NOTE": "单机即可承载百亿至千亿级模型",
+    "META": "GB10超级芯片",
+    "HL": "#FFB300",
+    "BACKGROUND": "深空黑",
+    "DURATION": 5.0
+   }
+  },
+  {
+   "i": 3,
+   "text": "双机互联，405B推理",
+   "note": "模板 land-diagram · ",
+   "dur": 4.0,
+   "html": "shot-3.html",
+   "state": "ready",
+   "template": "land-diagram",
+   "params": {
+    "KICKER": "ConnectX-7",
+    "TITLE": "双机互联，推理405B",
+    "NODES": [
+     {
+      "icon": "chip",
+      "label": "GB10 主机"
+     },
+     {
+      "icon": "gear",
+      "label": "ConnectX-7 互联"
+     },
+     {
+      "icon": "bolt",
+      "label": "405B 模型推理"
+     }
+    ],
+    "EDGES": [
+     {
+      "from": 0,
+      "to": 1,
+      "label": "双机组网"
+     },
+     {
+      "from": 1,
+      "to": 2,
+      "label": "能力跃升"
+     }
+    ],
+    "NOTE": "两台GB10组网即可推理更大模型",
+    "META": "ConnectX-7高速互联",
+    "HL": "#FFB300",
+    "DURATION": 4.0
+   }
+  }
+ ],
+ "created": "2026-12-11 16:16:19",
+ "goal": "超聚变 FusionXpark GB10 随身智能体开发平台宣传片：把AI超算放进桌面的桌面AI超级计算机。NVIDIA GB10 Grace Blackwell超级芯片，FP4精度1 PFLOP算力，128GB统一内存可微调200B参数大模型，ConnectX-7双机互联推理405B模型，仅1.2kg、150mm见方桌面摆放，预装DGX OS开箱即用，面向开发者、科研教育、边缘AI场景",
+ "updated": "2026-12-11 16:19:08",
+ "media": {
+  "id": "m357",
+  "name": "fusionxpark-gb10-promo.mp4",
+  "ext": ".mp4",
+  "size": 1366248,
+  "at": "2026-12-11 16:19:08",
+  "dur": 19.133,
+  "w": 1920,
+  "h": 1080,
+  "fps": 30.0,
+  "has_audio": false,
+  "codec": "h264",
+  "made_by": "wizard",
+  "goal": "超聚变 FusionXpark GB10 随身智能体开发平台宣传片：把AI超算放进桌面的桌面AI超级计算机。NVIDIA GB10 Grace Blackwell超级芯片，FP4精度1 PFLOP算力，128GB统一内存可微调200B参数大模型，ConnectX-7双机互联推理405B模型，仅1.2kg、150mm见方桌面摆放，预装DGX OS开箱即用，面向开发者、科研教育、边缘AI场景",
+  "draft": "w161619"
+ }
+}
