@@ -9,22 +9,28 @@
 
 <sub>↑ 一条真实成片（vllm-tech 主题 · 横屏 1920×1080）：五段式分镜、逐词卡拉OK 字幕、程序化 BGM，全程零 GPU 渲染。</sub>
 
-![片库](docs/screens/library.jpg)
+## 四张图看懂整个工作流
 
 <table>
 <tr>
-<td width="50%"><img src="docs/screens/editor.jpg" alt="剪辑台"></td>
-<td width="50%"><img src="docs/screens/deliver.jpg" alt="交付面板"></td>
+<td width="50%"><img src="docs/screens/studio.png" alt="极简工作室"></td>
+<td width="50%"><img src="docs/screens/media-new.png" alt="完整工作台"></td>
 </tr>
 <tr>
-<td align="center"><sub>剪辑台：三栏 + 三轨时间线 + 帧级预览</sub></td>
-<td align="center"><sub>交付面板：成片 + 封面 + 标题 + 话题，一屏全给</sub></td>
+<td align="center"><sub><b>① 极简工作室</b>（入口 <code>/</code>）：素材墙看片验收，生成双引擎一键切换——🧭 免费出片 / ✨ AI 视频</sub></td>
+<td align="center"><sub><b>② 完整工作台</b>：素材池 + 剪映式粗剪 + 时间线裁剪 + 一句话指令栏，ffmpeg 导出</sub></td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/screens/editor-new.png" alt="剪辑台"></td>
+<td width="50%"><img src="docs/screens/boardview.png" alt="看板"></td>
+</tr>
+<tr>
+<td align="center"><sub><b>③ 剪辑台</b>：帧级精剪，聊天框说「第2镜改成3秒」就能改；⌘K / ⌘Z / 自动落盘</sub></td>
+<td align="center"><sub><b>④ 看板</b>（只读）：agent 五道工序进度——脚本→渲染→素材→质检→交付，人随时验收</sub></td>
 </tr>
 </table>
 
-![视频工作台](docs/screens/media.png)
-
-<sub>视频工作台：素材池 + 预览 + 时间线 + 一句话指令栏，导入、裁剪、换序、导出全靠说。</sub>
+<sub>人只做两件事：出选题、做决策。中间所有工序，agent 跑。</sub>
 
 ## 先上数字，不吹概念
 
