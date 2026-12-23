@@ -5,6 +5,10 @@
 **短视频智能生产工作台** —— 你出选题，AI Agent 干活，流水线出片。
 别人还在剪映里拖轨道，你的片子已经过完 13 道质检、封面齐套、直接可发了。
 
+![成片演示](docs/screens/demo.gif)
+
+<sub>↑ 一条真实成片（vllm-tech 主题 · 横屏 1920×1080）：五段式分镜、逐词卡拉OK 字幕、程序化 BGM，全程零 GPU 渲染。</sub>
+
 ![片库](docs/screens/library.jpg)
 
 <table>
