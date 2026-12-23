@@ -70,6 +70,30 @@ export SV_LLM_MODEL=deepseek-chat
 - **配音试听不是实时合成**：这台机器连不上 `speech.platform.bing.com`，
   试听是从已用该音色的成片里截一段；从没用过的音色会如实报"试听不可用"，不放静音糊弄。
 
+## 六个角色技能（"六位 AI 员工"的技术定义）
+
+README 里说的"六位 AI 员工"，在仓库里是 `skills/` 目录下的六个纯提示词角色技能（无代码依赖），
+定义文件就是各自的 `SKILL.md`（YAML frontmatter 的 `description` 字段同时是触发条件）：
+
+| 角色 | 定义文件 | 职责 | 产出 |
+|---|---|---|---|
+| 创意总监 | `skills/xhs-creative-director/SKILL.md` | 选题打分、角度选择、钩子设计、五段式结构、爆款标题与封面文案 | 可直接交给流水线的 `content.json`（含 cover/deck）+ 标题 5 条 |
+| 美术指导 | `skills/xhs-art-director/SKILL.md` | 品牌色板、排版刻度、视频/封面/一张图**三处视觉一致性**；用可复算数字审设计（WCAG 对比、240px 缩略图可读性、色相族分布） | runtime token 与 `docs/visual-system.md` |
+| 短视频大师 | `skills/shortvideo-master/SKILL.md` | 导演兼后期：分镜时长、视觉配方、动效节奏、转场、字幕规范、审片清单与性能预算；懂 SceneAPI 全部基元与 make.py 全部开关 | 审片意见、调参后的 content.json |
+| 一张图总结大师 | `skills/one-image-summary/SKILL.md` | 把一条视频/一篇文章/一个知识点压成 1080×1440 竖版信息图（小红书图文笔记尺寸） | `tools/oneimage.py` 的 spec + `summary.png` |
+| AI 画室 | `skills/ai-art-studio/SKILL.md` | 零模型依赖的程序化视觉资产工厂：底图/主视觉/片头卡/几何插画（aurora / mesh / rays / grid / paper 五风格，四配色） | `tools/art.py` 出的程序化底图 |
+| 设计情报库 | `skills/ui-ux-pro-max/SKILL.md` | 离线设计检索：192 套配色、74 组字体搭配、88 种视觉风格、119 条 UX 准则，本地 CLI 查询不拍脑袋 | 色板/字体/风格决策依据 |
+
+**协作流水线**（定义在 `skills/shortvideo/SKILL.md` 的「角色分工」一节）：
+
+```
+创意总监出稿 → make.py --preview --strict 体检 → 短视频大师调画面
+→ 全量出片 → 一张图总结出配套图文 → 三版封面做 A/B
+```
+
+在 dsh 会话里说"用创意总监的角度看一下这个选题"即按 `description` 命中对应角色；
+`ui-ux-pro-max` 在"选配色/选字体/查风格"类问题出现时自动触发。
+
 ## 五套结构模板
 
 新建项目不用面对五个空输入框——先选"怎么讲"，再填内容。
